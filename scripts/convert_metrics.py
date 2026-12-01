@@ -84,19 +84,37 @@ KEY_PASSES = [
 
 
 class AggregationStrategy(Enum):
-    """Strategy for aggregating counter values across passes."""
-    SUM = "sum"      # Sum all occurrences across passes
-    LAST = "last"    # Take the last occurrence in the file
+    """
+    Strategy for aggregating counter values within a profile.
 
+    A profile describes one compiler invocation, which can compile several
+    units: typically a module, and then the startup file when linking.
+    """
+    SUM = "sum"      # Sum all occurrences across passes
+    FINAL = "final"  # Sum the final value of each compilation unit
+
+
+# Pass recording the counters of the final CFG, once per function. At file
+# granularity its row holds the sum over the functions of a compilation unit;
+# finer granularities have one row per function, with block rows beneath it.
+FINAL_COUNTERS_PASS = 'cfg_final'
 
 # Configuration for counter aggregation
 COUNTER_CONFIG = {
-    'reload': AggregationStrategy.LAST,
-    'spill': AggregationStrategy.LAST,
-    'block': AggregationStrategy.LAST,
-    'instruction': AggregationStrategy.LAST,
-    'move': AggregationStrategy.LAST,
-    'stack_slot': AggregationStrategy.LAST,
+    'reload': AggregationStrategy.FINAL,
+    'spill': AggregationStrategy.FINAL,
+    'block': AggregationStrategy.FINAL,
+    'instruction': AggregationStrategy.FINAL,
+    'move': AggregationStrategy.FINAL,
+    'stack_slot': AggregationStrategy.FINAL,
+    # Only recorded by FINAL_COUNTERS_PASS
+    'cond_branch': AggregationStrategy.FINAL,
+    'switch': AggregationStrategy.FINAL,
+    'stack_operand_read': AggregationStrategy.FINAL,
+    'stack_operand_write': AggregationStrategy.FINAL,
+    'stack_slot_bytes': AggregationStrategy.FINAL,
+    'function': AggregationStrategy.FINAL,
+    'function_with_stack_slot': AggregationStrategy.FINAL,
 }
 
 
@@ -166,19 +184,25 @@ def parse_counters(counter_str: str) -> Counters:
     return counters
 
 
-def extract_pass_name(full_name: str) -> Optional[str]:
+def split_pass_name(full_name: str) -> Optional[Tuple[str, str]]:
     """
-    Extract pass name from format 'file=/path/to/file.ext//pass-name'.
-    For top-level passes (format 'file=/path/'), returns TOP_LEVEL_PASS.
+    Split a name of the form 'file=/path/to/file.ext//pass-name' into the
+    compilation unit ('file=/path/to/file.ext') and the pass name.
+    For top-level passes (format 'file=/path/'), the pass is TOP_LEVEL_PASS.
     Returns None if the format doesn't match.
     """
     if '//' in full_name:
-        pass_name = full_name.split('//', 1)[1]
-        return pass_name
+        unit_name, pass_name = full_name.split('//', 1)
+        return (unit_name, pass_name) if pass_name else None
     elif full_name.endswith('/'):
         # Top-level pass without '//' separator (e.g., 'file=objects.ml/')
-        return TOP_LEVEL_PASS
+        return full_name[:-1], TOP_LEVEL_PASS
     return None
+
+
+def is_final_observation(pass_name: str) -> bool:
+    """Whether a pass is FINAL_COUNTERS_PASS, or nested inside it."""
+    return FINAL_COUNTERS_PASS in pass_name.split('/')
 
 
 def process_profile_csv(profile_path: Path) -> ProfileMetrics:
@@ -187,7 +211,13 @@ def process_profile_csv(profile_path: Path) -> ProfileMetrics:
 
     Returns ProfileMetrics containing:
     - pass_metrics: Dict mapping pass names to PassData (time, alloc, top_heap, absolute_top_heap)
-    - counters: Dict mapping counter names to their aggregated values across all passes
+    - counters: Dict mapping counter names to their aggregated values across
+      the compilation units of the profile
+
+    The final value of a counter for a compilation unit is its sum over the
+    FINAL_COUNTERS_PASS rows of that unit. Profiles written by compilers
+    without that pass fall back to the last occurrence of the counter within
+    the unit: at file granularity, that is the last CFG pass of the pipeline.
 
     Example:
         ProfileMetrics(
@@ -201,15 +231,20 @@ def process_profile_csv(profile_path: Path) -> ProfileMetrics:
     pass_top_heap_values: Dict[str, int] = defaultdict(int)
     pass_absolute_top_heap_values: Dict[str, int] = defaultdict(int)
     counters: Counters = defaultdict(int)
+    # Per compilation unit, for counters with the FINAL strategy: sum over the
+    # final observation, and last occurrence anywhere in the unit.
+    final_counters: Dict[str, Counters] = defaultdict(lambda: defaultdict(int))
+    last_counters: Dict[str, Counters] = defaultdict(dict)
 
     with open(profile_path, 'r') as f:
         reader = csv.DictReader(f)
         for row in reader:
-            full_pass_name = row['pass name']
-            pass_name = extract_pass_name(full_pass_name)
+            split_name = split_pass_name(row['pass name'])
 
-            if not pass_name:
+            if split_name is None:
                 continue
+
+            unit_name, pass_name = split_name
 
             # Extract time and alloc only for key passes
             for key_pass in KEY_PASSES:
@@ -242,13 +277,19 @@ def process_profile_csv(profile_path: Path) -> ProfileMetrics:
             counter_str = row.get('counters', '')
             row_counters = parse_counters(counter_str)
             for counter_name, counter_value in row_counters.items():
-                if counter_name in COUNTER_CONFIG:
-                    # For LAST strategy, just overwrite
-                    # For SUM strategy, add
-                    if COUNTER_CONFIG[counter_name] == AggregationStrategy.LAST:
-                        counters[counter_name] = counter_value
+                strategy = COUNTER_CONFIG.get(counter_name)
+                if strategy == AggregationStrategy.SUM:
+                    counters[counter_name] += counter_value
+                elif strategy == AggregationStrategy.FINAL:
+                    if is_final_observation(pass_name):
+                        final_counters[unit_name][counter_name] += counter_value
                     else:
-                        counters[counter_name] += counter_value
+                        last_counters[unit_name][counter_name] = counter_value
+
+    for unit_name in final_counters.keys() | last_counters.keys():
+        unit_counters = final_counters.get(unit_name) or last_counters[unit_name]
+        for counter_name, counter_value in unit_counters.items():
+            counters[counter_name] += counter_value
 
     # Convert to PassData objects
     pass_metrics: PassMetrics = {}
@@ -446,8 +487,9 @@ def convert_profiles(input_path: Path, metadata: Dict[str, str]) -> List[List]:
             metadata['comparison_base_commit_hash'],
         ])
 
-    # Write counter metrics (aggregated across all profiles)
-    for counter_name in sorted(COUNTER_CONFIG.keys()):
+    # Write counter metrics (aggregated across all profiles). A counter that
+    # no profile reports is left out: its value is unavailable, not zero.
+    for counter_name in sorted(all_counters.keys()):
         metric_rows.append([
             metadata['timestamp'],
             metadata['commit_hash'],
