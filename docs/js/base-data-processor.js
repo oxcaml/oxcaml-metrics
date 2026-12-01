@@ -9,6 +9,7 @@ class BaseDataProcessor {
         // - dataKey: 'extensions' or 'counters' (name of the field)
         // - colorPalette: array of colors or function to generate colors
         // - nameMapFn: (optional) function to map item names for display
+        // - missingValue: (optional) value of an item missing from a measurement, default 0
     }
 
     process() {
@@ -61,7 +62,8 @@ class BaseDataProcessor {
             entry[dataKey].forEach((value, item) => allItems.add(item));
         });
 
-        // Ensure all entries have all items (fill missing with 0)
+        // Ensure all entries have all items (fill missing with 0 by default)
+        const missingValue = 'missingValue' in this.config ? this.config.missingValue : 0;
         // Sort case-insensitively for consistent ordering
         const itemList = Array.from(allItems).sort((a, b) =>
             a.toLowerCase().localeCompare(b.toLowerCase())
@@ -69,7 +71,7 @@ class BaseDataProcessor {
         result.forEach(entry => {
             itemList.forEach(item => {
                 if (!entry[dataKey].has(item)) {
-                    entry[dataKey].set(item, 0);
+                    entry[dataKey].set(item, missingValue);
                 }
             });
         });
@@ -113,7 +115,8 @@ class BaseDataProcessor {
             items.forEach(item => {
                 const value = entry[dataKey].get(item);
                 const baseline = baselines.get(item);
-                const normalizedValue = (value / baseline) * 100; // Convert to percentage
+                // Convert to percentage, leaving missing values missing
+                const normalizedValue = value === null ? null : (value / baseline) * 100;
                 normalizedItems.set(item, normalizedValue);
             });
 

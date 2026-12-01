@@ -35,28 +35,34 @@ function showMetricData(tabId, hasData) {
 document.addEventListener('DOMContentLoaded', async () => {
     const dataLoader = new DataLoader();
     const historyRange = document.getElementById('history-range');
+    const counterCategory = document.getElementById('counter-category');
+    COUNTER_CATEGORIES.forEach(category => {
+        const selected = category.id === DEFAULT_COUNTER_CATEGORY;
+        counterCategory.add(new Option(category.label, category.id, selected, selected));
+    });
+    const counterView = {
+        tabId: 'details',
+        createProcessor: data => new CounterDataProcessor(data, counterCategory.value),
+        charts: new CounterChartManager(),
+        table: new CounterTableManager()
+    };
     const views = [
         {
             tabId: 'overview',
-            Processor: ArtifactDataProcessor,
+            createProcessor: data => new ArtifactDataProcessor(data),
             charts: new ArtifactChartManager(),
             table: new ArtifactTableManager()
         },
-        {
-            tabId: 'details',
-            Processor: CounterDataProcessor,
-            charts: new CounterChartManager(),
-            table: new CounterTableManager()
-        },
+        counterView,
         {
             tabId: 'allocations',
-            Processor: AllocationDataProcessor,
+            createProcessor: data => new AllocationDataProcessor(data),
             charts: new AllocationChartManager(),
             table: new AllocationTableManager()
         },
         {
             tabId: 'timings',
-            Processor: TimingDataProcessor,
+            createProcessor: data => new TimingDataProcessor(data),
             charts: new TimingChartManager(),
             table: new TimingTableManager()
         }
@@ -77,23 +83,29 @@ document.addEventListener('DOMContentLoaded', async () => {
         views.forEach(view => view.charts.setVersionTags(notesLoader.versionTags));
         ratioChartManager.setVersionTags(notesLoader.versionTags);
 
+        function getVisibleData() {
+            return filterHistory(rawData, historyRange.value, notesLoader.versionTags);
+        }
+
+        function renderView({ tabId, createProcessor, charts, table }, visibleData) {
+            const processor = createProcessor(visibleData);
+            const processedData = processor.process();
+            const hasData = processedData.processed.data.length > 0;
+
+            // Clear old charts and rows even when the new selection is empty.
+            charts.destroy();
+            table.createTable(processedData, notesLoader);
+            showMetricData(tabId, hasData);
+            if (hasData) {
+                charts.createCharts(processor.getChartData());
+                console.log(`${tabId} statistics:`, processor.getSummaryStats());
+            }
+        }
+
         function renderHistory() {
-            const visibleData = filterHistory(rawData, historyRange.value, notesLoader.versionTags);
+            const visibleData = getVisibleData();
 
-            views.forEach(({ tabId, Processor, charts, table }) => {
-                const processor = new Processor(visibleData);
-                const processedData = processor.process();
-                const hasData = processedData.processed.data.length > 0;
-
-                // Clear old charts and rows even when the new selection is empty.
-                charts.destroy();
-                table.createTable(processedData, notesLoader);
-                showMetricData(tabId, hasData);
-                if (hasData) {
-                    charts.createCharts(processor.getChartData());
-                    console.log(`${tabId} statistics:`, processor.getSummaryStats());
-                }
-            });
+            views.forEach(view => renderView(view, visibleData));
 
             // Derived trends must also be recomputed from visible measurements.
             const ratioDataProcessor = new RatioDataProcessor(visibleData);
@@ -115,6 +127,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         renderHistory();
         historyRange.disabled = false;
         historyRange.addEventListener('change', renderHistory);
+        counterCategory.disabled = false;
+        counterCategory.addEventListener('change', () => renderView(counterView, getVisibleData()));
 
     } catch (error) {
         console.error('Failed to load and display data:', error);

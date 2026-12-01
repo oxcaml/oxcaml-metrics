@@ -1,6 +1,7 @@
 class CounterDataProcessor extends BaseDataProcessor {
-    constructor(rawData) {
-        const countersToTrack = ['reload', 'spill', 'block', 'instruction', 'move', 'stack_slot'];
+    constructor(rawData, categoryId) {
+        const category = COUNTER_CATEGORIES.find(category => category.id === categoryId);
+        const countersToTrack = category ? category.counters : [];
 
         // Use distinct colors for counters
         const counterColors = [
@@ -15,7 +16,9 @@ class CounterDataProcessor extends BaseDataProcessor {
         super(rawData, {
             dataKey: 'counters',
             filterFn: (row) => row.kind === 'counter' && countersToTrack.includes(row.name),
-            colorPalette: counterColors
+            colorPalette: counterColors,
+            // A counter that the compiler does not report is unavailable, not zero
+            missingValue: null
         });
     }
 

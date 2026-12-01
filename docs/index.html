@@ -72,6 +72,10 @@
             </div>
 
             <div id="details" class="tab-content">
+                <div class="category-filter">
+                    <label for="counter-category">Category</label>
+                    <select id="counter-category" disabled title="Counters with a similar unit and amplitude"></select>
+                </div>
                 <p class="empty-state" hidden>No data for this metric in the selected history.</p>
                 <section class="chart-section">
                     <h2>Counter Values (Raw Data)</h2>
@@ -88,15 +92,10 @@
                 </section>
 
                 <section class="chart-section">
-                    <h2>Total counter changes (over previous displayed point)</h2>
+                    <h2>Counter changes (over previous displayed point)</h2>
                     <div class="table-container">
                         <table id="counterDataTable">
-                            <thead>
-                                <tr>
-                                    <th>PR #(s)</th>
-                                    <th>Change (%)</th>
-                                    <th>Note</th>
-                                </tr>
+                            <thead id="counterDataTableHead">
                             </thead>
                             <tbody id="counterDataTableBody">
                             </tbody>

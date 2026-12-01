@@ -26,6 +26,7 @@ class BaseTableManager {
 
         const { data } = processedData.processed;
         const dataKey = this.config.dataKey;
+        const columns = this.comparisonColumns(processedData);
 
         // Clear existing content
         this.tableBody.innerHTML = '';
@@ -39,29 +40,9 @@ class BaseTableManager {
         data.forEach((entry, index) => {
             const row = document.createElement('tr');
 
-            // Calculate total value for this entry
-            const totalValue = this.calculateComparisonValue(entry);
-
-            // Calculate percentage change from previous entry
-            let changePercent = null;
-            let changeClass = 'neutral';
-            if (index > 0) {
-                const prevEntry = data[index - 1];
-                const prevTotalValue = this.calculateComparisonValue(prevEntry);
-
-                if (prevTotalValue > 0) {
-                    changePercent = ((totalValue - prevTotalValue) / prevTotalValue) * 100;
-
-                    if (changePercent > this.changeThreshold) {
-                        changeClass = 'positive';
-                    } else if (changePercent < -this.changeThreshold) {
-                        changeClass = 'negative';
-                    }
-                }
-            }
-
-            // Apply class to the row
-            row.className = changeClass;
+            // Calculate, for each column, the percentage change from previous entry
+            const prevEntry = index > 0 ? data[index - 1] : null;
+            const changes = columns.map(column => this.calculateChange(column, entry, prevEntry));
 
             // Show the PRs associated with this measurement. The previous
             // displayed measurement may be further back when history is filtered.
@@ -79,14 +60,18 @@ class BaseTableManager {
                 prCell.appendChild(link);
             });
 
-            // Create change percentage cell
-            const changeCell = document.createElement('td');
-            if (changePercent === null) {
-                changeCell.textContent = '—';
-            } else {
-                const sign = changePercent >= 0 ? '+' : '';
-                changeCell.textContent = `${sign}${changePercent.toFixed(2)}%`;
-            }
+            // Create change percentage cells
+            const changeCells = changes.map(({ changePercent }) => {
+                const changeCell = document.createElement('td');
+                if (changePercent === null) {
+                    changeCell.textContent = '—';
+                } else {
+                    const sign = changePercent >= 0 ? '+' : '';
+                    changeCell.textContent = `${sign}${changePercent.toFixed(2)}%`;
+                }
+                return changeCell;
+            });
+            this.applyChangeClasses(row, changeCells, changes);
 
             // Create note cell
             const noteCell = document.createElement('td');
@@ -94,7 +79,7 @@ class BaseTableManager {
             noteCell.textContent = note || '—';
 
             row.appendChild(prCell);
-            row.appendChild(changeCell);
+            changeCells.forEach(changeCell => row.appendChild(changeCell));
             row.appendChild(noteCell);
 
             this.tableBody.appendChild(row);
@@ -103,7 +88,7 @@ class BaseTableManager {
             if (this.notesLoader && this.notesLoader.versionTags) {
                 const versionTags = this.findVersionTagsForPR(entry.pr_number);
                 if (versionTags.length > 0) {
-                    const versionRow = this.createVersionTagRow(versionTags);
+                    const versionRow = this.createVersionTagRow(versionTags, columns.length + 2);
                     this.tableBody.appendChild(versionRow);
                 }
             }
@@ -120,13 +105,13 @@ class BaseTableManager {
             .map(([versionTag]) => versionTag);
     }
 
-    createVersionTagRow(versionTags) {
+    createVersionTagRow(versionTags, columnCount) {
         const row = document.createElement('tr');
         row.className = 'version-tag-row';
 
-        // Create a single cell that spans all three columns
+        // Create a single cell that spans all columns
         const cell = document.createElement('td');
-        cell.colSpan = 3;
+        cell.colSpan = columnCount;
         cell.style.textAlign = 'center';
         cell.style.fontWeight = 'bold';
 
@@ -146,6 +131,38 @@ class BaseTableManager {
         row.appendChild(cell);
 
         return row;
+    }
+
+    // Columns comparing each entry with the previous displayed one
+    // Can be overridden by subclasses to compare several values
+    comparisonColumns(processedData) {
+        return [{ value: (entry) => this.calculateComparisonValue(entry) }];
+    }
+
+    // Percentage change of a column from the previous entry, with the class
+    // used to color it. There is no change when either value is unavailable.
+    calculateChange(column, entry, prevEntry) {
+        const value = column.value(entry);
+        const prevValue = prevEntry ? column.value(prevEntry) : null;
+
+        if (value === null || !(prevValue > 0)) {
+            return { changePercent: null, changeClass: 'neutral' };
+        }
+
+        const changePercent = ((value - prevValue) / prevValue) * 100;
+        let changeClass = 'neutral';
+        if (changePercent > this.changeThreshold) {
+            changeClass = 'positive';
+        } else if (changePercent < -this.changeThreshold) {
+            changeClass = 'negative';
+        }
+        return { changePercent, changeClass };
+    }
+
+    // Color the row after its change
+    // Can be overridden by subclasses with several comparison columns
+    applyChangeClasses(row, changeCells, changes) {
+        row.className = changes[0].changeClass;
     }
 
     // Calculate the value to use for comparison between PRs
