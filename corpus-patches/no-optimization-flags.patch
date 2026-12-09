@@ -1,0 +1,38 @@
+Remove the optimization flags camlbench d0066a553b393c2e6b9b90ebaf68705f68e9b8ca
+sets itself: -O3 and -flambda2-join-algorithm=n-way for every package in its
+workspace, and -O3 again for sexplib0 and base_bigstring.
+
+The parameters of a configuration then decide how the corpus is optimized: a
+configuration without parameters uses the defaults of the compiler. This patch
+does not depend on the compiler revision.
+
+diff --git a/ox.ws b/ox.ws
+index 7cf62e1..6bb9c09 100644
+--- a/ox.ws
++++ b/ox.ws
+@@ -4,4 +4,4 @@
+  (profile release)
+  (env (_
+    (flags (:standard -warn-error -A -w -67-69-55-215 -alert=-unsafe_multidomain))
+-   (ocamlopt_flags (:standard -zero-alloc-check none -O3 -flambda2-join-algorithm=n-way))))))
++   (ocamlopt_flags (:standard -zero-alloc-check none))))))
+diff --git a/packages/base_bigstring/src/dune b/packages/base_bigstring/src/dune
+index c50d3cf..2e28f13 100644
+--- a/packages/base_bigstring/src/dune
++++ b/packages/base_bigstring/src/dune
+@@ -7,4 +7,4 @@
+  (js_of_ocaml
+   (javascript_files runtime.js))
+  (libraries base int_repr)
+- (ocamlopt_flags :standard -O3))
++ (ocamlopt_flags :standard))
+diff --git a/packages/sexplib0/src/dune b/packages/sexplib0/src/dune
+index 90382e1..46da014 100644
+--- a/packages/sexplib0/src/dune
++++ b/packages/sexplib0/src/dune
+@@ -2,4 +2,4 @@
+  (name sexplib0)
+  (public_name sexplib0)
+  (preprocess no_preprocessing)
+- (ocamlopt_flags :standard -O3))
++ (ocamlopt_flags :standard))

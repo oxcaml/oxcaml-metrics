@@ -1,0 +1,820 @@
+Make the OxCaml compiler at 5.4.0-ox18
+(49337d3a05f9fc02c153e54a031e98e59f093dc2) record the counters of the cfg_final
+and emit_final passes, as main does since
+784b8cf92201365541c4dd0129051f4d42a12d09.
+
+This backports the two pull requests adding these passes, both merged after the
+release:
+  - oxcaml/oxcaml#8453, "Add CFG counters"
+    (7e1708d4bba345c7d1f1b8da183fdbe468fb558e);
+  - oxcaml/oxcaml#8496, "Add emission counters"
+    (784b8cf92201365541c4dd0129051f4d42a12d09).
+
+Their changes are applied as they are, except for one hunk of the first: it
+updates register_allocator_profile, a function the release does not have. The
+counting code is hence the one of main, and the types it matches on are defined
+by the release as they are on main.
+
+The arm64 changes are part of the patch, but have not been compiled.
+
+diff --git a/asmcomp/asmgen.ml b/asmcomp/asmgen.ml
+index cc0602c4be..06efa0dd2d 100644
+--- a/asmcomp/asmgen.ml
++++ b/asmcomp/asmgen.ml
+@@ -308,14 +308,66 @@ let whole_cfg_counters (cfg : Cfg.t) =
+   in
+   Profile.Counters.create () |> Profile.Counters.set "stack_slot" stack_slots
+ 
+-let cfg_profile to_cfg =
++let cfg_block_final_counters (block : Cfg.basic_block) =
++  let stack_operand_reads = ref 0 in
++  let stack_operand_writes = ref 0 in
++  let count_local_slots regs count =
++    Array.iter
++      (fun (reg : Reg.t) ->
++        match reg.loc with
++        | Stack (Local _) -> incr count
++        | Stack (Incoming _ | Outgoing _ | Domainstate _) | Reg _ | Unknown ->
++          ())
++      regs
++  in
++  let count_stack_operands (instr : _ Cfg.instruction) =
++    count_local_slots instr.arg stack_operand_reads;
++    count_local_slots instr.res stack_operand_writes
++  in
++  DLL.iter block.body ~f:(fun (instr : Cfg.basic Cfg.instruction) ->
++      match instr.desc with
++      | Op (Spill | Reload) ->
++        (* Already counted as [spill] and [reload]. *)
++        ()
++      | Op _ | Reloadretaddr | Pushtrap _ | Poptrap _ | Prologue | Epilogue
++      | Stack_check _ ->
++        count_stack_operands instr);
++  count_stack_operands block.terminator;
++  let cond_branches, switches =
++    match block.terminator.desc with
++    | Parity_test _ | Truth_test _ | Float_test _ | Int_test _ -> 1, 0
++    | Switch _ -> 0, 1
++    | Never | Always _ | Return | Raise _ | Tailcall_self _ | Tailcall_func _
++    | Call_no_return _ | External_call_no_return _ | Call _ | Prim _ | Invalid _
++      ->
++      0, 0
++  in
++  cfg_block_counters block
++  |> Profile.Counters.set "cond_branch" cond_branches
++  |> Profile.Counters.set "switch" switches
++  |> Profile.Counters.set "stack_operand_read" !stack_operand_reads
++  |> Profile.Counters.set "stack_operand_write" !stack_operand_writes
++
++let whole_cfg_final_counters (cfg : Cfg.t) =
++  let stack_slot_bytes =
++    Stack_class.Tbl.total_size_in_bytes cfg.fun_num_stack_slots
++  in
++  (* Summed over functions, [function] is a denominator for the other counters,
++     and [function_with_stack_slot] tells whether stack slots are spread over
++     many functions or concentrated in a few. *)
++  whole_cfg_counters cfg
++  |> Profile.Counters.set "stack_slot_bytes" stack_slot_bytes
++  |> Profile.Counters.set "function" 1
++  |> Profile.Counters.set "function_with_stack_slot"
++       (Bool.to_int (stack_slot_bytes > 0))
++
++let cfg_profile ~block_counters ~whole_cfg_counters to_cfg =
+   let total_counters = ref (Profile.Counters.create ()) in
+   let block_f label block =
+     match !Clflags.profile_granularity with
+     | Block_level ->
+       let (_ : Cfg.basic_block) =
+-        Profile.record_with_counters ~accumulate:true
+-          ~counter_f:cfg_block_counters
++        Profile.record_with_counters ~accumulate:true ~counter_f:block_counters
+           (Format.sprintf "block=%s" (Label.to_string label))
+           Fun.id block
+       in
+@@ -324,7 +376,7 @@ let cfg_profile to_cfg =
+       (* Manual counter accumulation to circumvent needing to register block as
+          pass *)
+       total_counters
+-        := Profile.Counters.union !total_counters (cfg_block_counters block)
++        := Profile.Counters.union !total_counters (block_counters block)
+   in
+   let counter_f x =
+     let cfg = to_cfg x in
+@@ -334,10 +386,17 @@ let cfg_profile to_cfg =
+   Profile.record_with_counters ~counter_f
+ 
+ let cfg_with_layout_profile ?accumulate pass f x =
+-  cfg_profile Cfg_with_layout.cfg ?accumulate pass f x
++  cfg_profile ~block_counters:cfg_block_counters ~whole_cfg_counters
++    Cfg_with_layout.cfg ?accumulate pass f x
+ 
+ let cfg_with_infos_profile ?accumulate pass f x =
+-  cfg_profile Cfg_with_infos.cfg ?accumulate pass f x
++  cfg_profile ~block_counters:cfg_block_counters ~whole_cfg_counters
++    Cfg_with_infos.cfg ?accumulate pass f x
++
++let cfg_final_profile cfg_with_layout =
++  cfg_profile ~block_counters:cfg_block_final_counters
++    ~whole_cfg_counters:whole_cfg_final_counters Cfg_with_layout.cfg
++    ~accumulate:true "cfg_final" Fun.id cfg_with_layout
+ 
+ let ( ++ ) x f = f x
+ 
+@@ -544,6 +603,7 @@ let compile_cfg ppf_dump ~funcnames fd_cmm cfg_with_layout =
+           ~stack_slots:(fun x ->
+             (Cfg_with_layout.cfg x).Cfg.fun_num_stack_slots)
+           ~f:Cfg_available_regs.run)
++  ++ cfg_final_profile
+   ++ Profile.record ~accumulate:true "cfg_to_linear" Cfg_to_linear.run
+ 
+ let compile_via_llvm ~ppf_dump ~funcnames cfg_with_layout =
+diff --git a/backend/amd64/emit.ml b/backend/amd64/emit.ml
+index b3bee1d39f..a9dbb5d7c0 100644
+--- a/backend/amd64/emit.ml
++++ b/backend/amd64/emit.ml
+@@ -2901,6 +2901,47 @@ let emit_function_type_and_size fun_sym =
+   D.type_symbol ~ty:Function fun_sym;
+   D.size fun_sym
+ 
++(* Counters on the machine instructions of a function *)
++
++let is_direct_target (target : X86_ast.arg) =
++  match target with
++  | Sym _ -> true
++  | Imm _ | Reg8L _ | Reg8H _ | Reg16 _ | Reg32 _ | Reg64 _ | Regf _ | Regmask _
++  | Mem _ | Mem64_RIP _ ->
++    false
++
++let emitted_instruction_kind (instr : X86_ast.instruction) :
++    Emitted_counters.instruction_kind =
++  match instr with
++  | J _ -> Cond_jump
++  | JMP target -> if is_direct_target target then Jump else Indirect_jump
++  | CALL target -> if is_direct_target target then Call else Indirect_call
++  | CMOV _ -> Cmov
++  | ADD _ | ADC _ | AND _ | BSF _ | BSR _ | BSWAP _ | CDQ | CLDEMOTE _ | CMP _
++  | CQO | DEC _ | HLT | IDIV _ | DIV _ | IMUL _ | MUL _ | INC _ | LEA _
++  | LOCK_CMPXCHG _ | LOCK_XADD _ | LOCK_ADD _ | LOCK_SUB _ | LOCK_AND _
++  | LOCK_OR _ | LOCK_XOR _ | LEAVE | MOV _ | MOVSX _ | MOVSXD _ | MOVZX _
++  | NEG _ | NOP | NOT _ | OR _ | PAUSE | POP _ | PREFETCH _ | PUSH _ | RDTSC
++  | RDPMC | LFENCE | SFENCE | MFENCE | RET | SAL _ | SAR _ | SET _ | SHR _
++  | SUB _ | SBB _ | TEST _ | UD2 | XCHG _ | XOR _ | SIMD _ ->
++    Other
++
++(* The out-of-line code is the code emitted after the body of the function: GC
++   calls, local and stack reallocations, safety errors. *)
++let count_emitted_instructions ~fun_start ~fun_body_end ~fun_end counters =
++  let count_range ~from_pos ~to_pos =
++    List.iter
++      (fun (line : X86_ast.asm_line) ->
++        match line with
++        | Directive _ -> ()
++        | Ins instr ->
++          Emitted_counters.count counters (emitted_instruction_kind instr))
++      (X86_proc.output_range ~from_pos ~to_pos)
++  in
++  count_range ~from_pos:fun_start ~to_pos:fun_body_end;
++  Emitted_counters.start_out_of_line counters;
++  count_range ~from_pos:fun_body_end ~to_pos:fun_end
++
+ (* Emission of a function declaration *)
+ 
+ let fundecl fundecl =
+@@ -2924,6 +2965,7 @@ let fundecl fundecl =
+   prologue_required := fundecl.fun_prologue_required;
+   frame_required := fundecl.fun_frame_required;
+   all_functions := fundecl :: !all_functions;
++  let fun_start = current_output_pos () in
+   emit_named_text_section fundecl.fun_name;
+   D.align ~fill:Nop ~bytes:16;
+   add_def_symbol fundecl.fun_name;
+@@ -2963,16 +3005,14 @@ let fundecl fundecl =
+   let gc_jump_pads_end = current_output_pos () in
+   emit_call_safety_errors ();
+   emit_stack_realloc ();
++  let fun_end = current_output_pos () in
+   (* [record_for_expect_asm] runs after the trailing out-of-line code so the
+      [%%expect_asm_full] variant can include it (e.g. the stack-realloc
+      handler). For the plain variant the body still stops at [fun_body_end] and
+      the gc-pad range is unchanged, so its output is identical. *)
+   record_for_expect_asm ~name:fundecl.fun_name ~debug_info:fundecl.fun_dbg
+     ~fun_body_start
+-    ~fun_body_end:
+-      (if !expect_asm_whole_function
+-       then current_output_pos ()
+-       else fun_body_end)
++    ~fun_body_end:(if !expect_asm_whole_function then fun_end else fun_body_end)
+     ~gc_jump_pads_start:fun_body_end ~gc_jump_pads_end;
+   (if !frame_required
+    then
+@@ -2988,7 +3028,9 @@ let fundecl fundecl =
+   | None -> ());
+   D.comment ("LLVM-MCA-END " ^ !function_name);
+   D.cfi_endproc ();
+-  emit_function_type_and_size fundecl_sym
++  emit_function_type_and_size fundecl_sym;
++  Emitted_counters.record
++    (Option.iter (count_emitted_instructions ~fun_start ~fun_body_end ~fun_end))
+ 
+ (* Emission of data *)
+ 
+diff --git a/backend/arm64/ast/ast.ml b/backend/arm64/ast/ast.ml
+index 59427f4c5a..920ce2ca92 100644
+--- a/backend/arm64/ast/ast.ml
++++ b/backend/arm64/ast/ast.ml
+@@ -3040,9 +3040,17 @@ module DSL = struct
+ 
+     let clear_emit_instruction () = emit_instruction := None
+ 
++    let observe_instruction : (Instruction.t -> unit) option ref = ref None
++
++    let with_observe_instruction ~observe_instruction:observe ~f =
++      Misc.protect_refs [R (observe_instruction, Some observe)] f
++
+     let ins (type num a) (name : (num, a) Instruction_name.t)
+         (operands : (num, a) many) =
+       let instr = Instruction.create name ~operands in
++      (match !observe_instruction with
++      | Some observe -> observe instr
++      | None -> ());
+       (* Emit to binary emitter if configured *)
+       (match !emit_instruction with Some emit -> emit instr | None -> ());
+       (* Emit to text if configured *)
+@@ -3057,9 +3065,11 @@ module DSL = struct
+     let with_measuring ~f =
+       let saved_emit_string = !emit_string in
+       let saved_emit_instruction = !emit_instruction in
++      let saved_observe_instruction = !observe_instruction in
+       let count = ref 0 in
+       let min_disp = ref None in
+       emit_string := None;
++      observe_instruction := None;
+       let emit_instruction_callback instr =
+         incr count;
+         match Instruction.max_displacement instr with
+@@ -3074,6 +3084,7 @@ module DSL = struct
+       f ();
+       emit_string := saved_emit_string;
+       emit_instruction := saved_emit_instruction;
++      observe_instruction := saved_observe_instruction;
+       { count = !count; min_max_displacement = !min_disp }
+ 
+     let ins1 name a = ins name (Singleton a)
+diff --git a/backend/arm64/ast/ast.mli b/backend/arm64/ast/ast.mli
+index 61660923dc..38bf1d73fa 100644
+--- a/backend/arm64/ast/ast.mli
++++ b/backend/arm64/ast/ast.mli
+@@ -1860,9 +1860,16 @@ module DSL : sig
+     (** Clear the binary emission callback. *)
+     val clear_emit_instruction : unit -> unit
+ 
++    (** Execute [f] with [observe_instruction] observing the instructions as
++        they are emitted. It does not receive the instructions counted by
++        [with_measuring]. *)
++    val with_observe_instruction :
++      observe_instruction:(Instruction.t -> unit) -> f:(unit -> 'a) -> 'a
++
+     (** Passes the instruction to the function provided to [set_emit_string].
+-        Also passes to [set_emit_instruction] callback if set. (Can't directly
+-        reference [Emitaux] due to a circular dependency.) *)
++        Also passes to [set_emit_instruction] and [with_observe_instruction]
++        callbacks if set. (Can't directly reference [Emitaux] due to a circular
++        dependency.) *)
+     val ins :
+       ('num, 'operands) Instruction_name.t -> ('num, 'operands) many -> unit
+ 
+diff --git a/backend/arm64/emit.ml b/backend/arm64/emit.ml
+index 05ec0c14d4..e6a61cb581 100644
+--- a/backend/arm64/emit.ml
++++ b/backend/arm64/emit.ml
+@@ -2283,6 +2283,44 @@ let rec emit_all env i =
+     emit_instr env i;
+     emit_all env i.next)
+ 
++(* Counters on the machine instructions of a function *)
++
++let emitted_instruction_kind
++    (Ast.Instruction.I { name; operands = _ } : Ast.Instruction.t) :
++    Emitted_counters.instruction_kind =
++  match name with
++  | B_cond _ | CBZ | CBNZ | TBZ | TBNZ -> Cond_jump
++  | B -> Jump
++  | BR -> Indirect_jump
++  | BL -> Call
++  | BLR -> Indirect_call
++  | CSEL | FCSEL -> Cmov
++  | ABS_vector | ADDP_vector | ADDS | ADDV | ADD_immediate
++  | ADD_shifted_register | ADD_vector | ADR | ADRP | AND_immediate
++  | AND_shifted_register | AND_vector | ASRV | CLZ | CM_register _ | CM_zero _
++  | CNT | CNT_vector | CSINC | CTZ | DMB _ | DSB _ | DUP _ | EOR_immediate
++  | EOR_shifted_register | EOR_vector | EXT | FABS | FADD | FADDP_vector
++  | FADD_vector | FCMP | FCM_register _ | FCM_zero _ | FCVT | FCVTL_vector
++  | FCVTNS | FCVTNS_vector | FCVTN_vector | FCVTZS | FCVTZS_vector | FDIV
++  | FDIV_vector | FMADD | FMAX | FMAX_vector | FMIN | FMIN_vector | FMOV_fp
++  | FMOV_gp_to_fp_32 | FMOV_gp_to_fp_64 | FMOV_fp_to_gp_32 | FMOV_fp_to_gp_64
++  | FMOV_scalar_immediate | FMSUB | FMUL | FMUL_vector | FNEG | FNEG_vector
++  | FNMADD | FNMSUB | FNMUL | FRECPE_vector | FRINT _ | FRINT_vector _
++  | FRSQRTE_vector | FSQRT | FSQRT_vector | FSUB | FSUB_vector | INS _ | INS_V _
++  | LDAR | LDP _ | LDR | LDRB | LDRH | LDRSB | LDRSH | LDRSW | LDR_simd_and_fp
++  | LSLV | LSRV | MADD | MOVI | MOVK | MOVN | MOVZ | MSUB | MUL_vector
++  | MVN_vector | NEG_vector | NOP | ORN_shifted_register | ORR_immediate
++  | ORR_shifted_register | ORR_vector | RBIT | RET | REV | REV16 | SBFM | SCVTF
++  | SCVTF_vector | SDIV | UDIV | SHL | SMAX_vector | SMIN_vector | SMOV _
++  | SMULH | SMULL2_vector _ | SMULL_vector _ | SQADD_vector | SQSUB_vector
++  | SQXTN _ | SQXTN2 _ | SSHL_vector | SSHR | STP _ | STR | STRB | STRH
++  | STR_simd_and_fp | SUBS_immediate | SUBS_shifted_register | SUB_immediate
++  | SUB_shifted_register | SUB_vector | SXTL _ | TST | UADDLP_vector | UBFM
++  | UMAX_vector | UMIN_vector | UMOV _ | UMULH | UMULL2_vector _
++  | UMULL_vector _ | UQADD_vector | UQSUB_vector | UQXTN _ | UQXTN2 _
++  | USHL_vector | USHR | UXTL _ | XTN _ | XTN2 _ | YIELD | ZIP1 | ZIP2 ->
++    Other
++
+ (* Emission of a function declaration *)
+ 
+ let fundecl fundecl =
+@@ -2314,10 +2352,21 @@ let fundecl fundecl =
+   emit_debug_info fundecl.fun_dbg;
+   D.cfi_startproc ();
+   let num_call_gc_sites = relax_branches env fundecl.fun_body in
+-  emit_all env fundecl.fun_body;
+-  List.iter emit_call_gc (Env.call_gc_sites env);
+-  List.iter emit_local_realloc (Env.local_realloc_sites env);
+-  emit_stack_realloc env;
++  Emitted_counters.record (fun emitted_counters ->
++      let emit () =
++        emit_all env fundecl.fun_body;
++        (* The out-of-line code: GC calls, local and stack reallocations. *)
++        Option.iter Emitted_counters.start_out_of_line emitted_counters;
++        List.iter emit_call_gc (Env.call_gc_sites env);
++        List.iter emit_local_realloc (Env.local_realloc_sites env);
++        emit_stack_realloc env
++      in
++      match emitted_counters with
++      | None -> emit ()
++      | Some emitted_counters ->
++        A.with_observe_instruction ~f:emit ~observe_instruction:(fun instr ->
++            Emitted_counters.count emitted_counters
++              (emitted_instruction_kind instr)));
+   let num_call_gc_sites_after_relaxation =
+     List.length (Env.call_gc_sites env)
+   in
+diff --git a/backend/emitaux.ml b/backend/emitaux.ml
+index c140faa402..e4832cb523 100644
+--- a/backend/emitaux.ml
++++ b/backend/emitaux.ml
+@@ -993,3 +993,79 @@ let reset () =
+   reset_debug_info ();
+   frame_descriptors := [];
+   stapsdt_base_emitted := false
++
++module Emitted_counters = struct
++  type t =
++    { mutable instructions : int;
++      mutable out_of_line_instructions : int;
++      mutable out_of_line : bool;
++      mutable cond_jumps : int;
++      mutable jumps : int;
++      mutable indirect_jumps : int;
++      mutable calls : int;
++      mutable indirect_calls : int;
++      mutable cmovs : int
++    }
++
++  type instruction_kind =
++    | Cond_jump
++    | Jump
++    | Indirect_jump
++    | Call
++    | Indirect_call
++    | Cmov
++    | Other
++
++  let create () =
++    { instructions = 0;
++      out_of_line_instructions = 0;
++      out_of_line = false;
++      cond_jumps = 0;
++      jumps = 0;
++      indirect_jumps = 0;
++      calls = 0;
++      indirect_calls = 0;
++      cmovs = 0
++    }
++
++  let count t kind =
++    t.instructions <- t.instructions + 1;
++    if t.out_of_line
++    then t.out_of_line_instructions <- t.out_of_line_instructions + 1;
++    match kind with
++    | Cond_jump -> t.cond_jumps <- t.cond_jumps + 1
++    | Jump -> t.jumps <- t.jumps + 1
++    | Indirect_jump -> t.indirect_jumps <- t.indirect_jumps + 1
++    | Call -> t.calls <- t.calls + 1
++    | Indirect_call -> t.indirect_calls <- t.indirect_calls + 1
++    | Cmov -> t.cmovs <- t.cmovs + 1
++    | Other -> ()
++
++  let start_out_of_line t = t.out_of_line <- true
++
++  let to_profile_counters t =
++    Profile.Counters.create ()
++    |> Profile.Counters.set "emitted_instruction" t.instructions
++    |> Profile.Counters.set "emitted_instruction_out_of_line"
++         t.out_of_line_instructions
++    |> Profile.Counters.set "emitted_cond_jump" t.cond_jumps
++    |> Profile.Counters.set "emitted_jump" t.jumps
++    |> Profile.Counters.set "emitted_indirect_jump" t.indirect_jumps
++    |> Profile.Counters.set "emitted_call" t.calls
++    |> Profile.Counters.set "emitted_indirect_call" t.indirect_calls
++    |> Profile.Counters.set "emitted_cmov" t.cmovs
++
++  let record f =
++    Profile.record_call_with_gated_counters ~accumulate:true "emit_final"
++      { f =
++          (fun (type c) (counting : c Profile.counting) : (unit * c) ->
++            match counting with
++            | Counting ->
++              let t = create () in
++              f (Some t);
++              (), to_profile_counters t
++            | Not_counting ->
++              f None;
++              (), ())
++      }
++end
+diff --git a/backend/emitaux.mli b/backend/emitaux.mli
+index ac71c667b6..c7aed6ff26 100644
+--- a/backend/emitaux.mli
++++ b/backend/emitaux.mli
+@@ -189,3 +189,35 @@ type emit_data_item_actions =
+   }
+ 
+ val emit_data_item : emit_data_item_actions -> Cmm.data_item -> unit
++
++(** Counters on the machine instructions emitted for a function, reported by the
++    [emit_final] pass of the profile.
++
++    They cover the whole function, including the out-of-line code that follows
++    its body, such as the calls to the GC. A jump or a call is direct when its
++    target is a symbol, and indirect when it goes through a register or memory.
++    Tail calls are hence jumps, and calls include those to the runtime. *)
++module Emitted_counters : sig
++  type t
++
++  type instruction_kind =
++    | Cond_jump
++    | Jump
++    | Indirect_jump
++    | Call
++    | Indirect_call
++    | Cmov
++    | Other
++
++  val count : t -> instruction_kind -> unit
++
++  (** To be called once the body of the function has been emitted: the
++      instructions counted afterwards are also counted as out-of-line. *)
++  val start_out_of_line : t -> unit
++
++  (** [record f] runs [f] as the [emit_final] pass of the profile. If the
++      profile reports counters, [f] is passed the counters of the function, for
++      it to count the emitted instructions; they are then added to the profile.
++      [f] is passed [None] otherwise. *)
++  val record : (t option -> unit) -> unit
++end
+diff --git a/external/merlin/src/ocaml/utils/profile.ml b/external/merlin/src/ocaml/utils/profile.ml
+index 118693340a..3206ef3d53 100644
+--- a/external/merlin/src/ocaml/utils/profile.ml
++++ b/external/merlin/src/ocaml/utils/profile.ml
+@@ -97,11 +97,22 @@ let reset () = hierarchy := create ()
+    least as detailed, so they are skipped too *)
+ let skipping = ref false
+ 
+-let record_call_internal ?(accumulate = false) ?(level = 1) ?counter_f name f =
++type _ counting =
++  | Counting : Counters.t counting
++  | Not_counting : unit counting
++
++type 'a gated = { f : 'c. 'c counting -> 'a * 'c }
++
++let not_counting { f } =
++  let result, () = f Not_counting in
++  result
++
++let record_call_with_gated_counters ?(accumulate = false) ?(level = 1) name
++    gated =
+   if !Clflags.profile_level = 0 || !skipping then
+-    f ()
++    not_counting gated
+   else if !Clflags.profile_level < level then
+-    Misc.protect_refs [R (skipping, true)] f
++    Misc.protect_refs [R (skipping, true)] (fun () -> not_counting gated)
+   else
+   let E prev_hierarchy = !hierarchy in
+   let start_measure = Measure.create () in
+@@ -120,16 +131,13 @@ let record_call_internal ?(accumulate = false) ?(level = 1) ?counter_f name f =
+   in
+   hierarchy := E this_table;
+   let counters = ref (Counters.create ()) in
+-  Misc.try_finally (
+-    match counter_f with
+-    | Some counter_f ->
+-        fun () ->
+-          let result = f () in
+-          if List.mem `Counters !Clflags.profile_columns then
+-            counters := counter_f result;
+-          result
+-    | None -> f
+-    )
++  Misc.try_finally (fun () ->
++      if List.mem `Counters !Clflags.profile_columns then begin
++        let result, result_counters = gated.f Counting in
++        counters := result_counters;
++        result
++      end else
++        not_counting gated)
+     ~always:(fun () ->
+         hierarchy := E prev_hierarchy;
+         let end_measure = Measure.create ~counters:(!counters) () in
+@@ -137,16 +145,23 @@ let record_call_internal ?(accumulate = false) ?(level = 1) ?counter_f name f =
+           Measure_diff.accumulate this_measure_diff start_measure end_measure in
+         Hashtbl.add prev_hierarchy name (measure_diff, E this_table))
+ 
+-let record_call = record_call_internal ?counter_f:None
++let record_call_with_counters ?accumulate ?level ~counter_f name f =
++  record_call_with_gated_counters ?accumulate ?level name
++    { f = fun (type c) (counting : c counting) : (_ * c) ->
++        let result = f () in
++        match counting with
++        | Counting -> result, (counter_f result : Counters.t)
++        | Not_counting -> result, () }
+ 
+-let record_call_with_counters ?accumulate ?level ~counter_f =
+-  record_call_internal ?accumulate ?level ~counter_f
++let record_call ?accumulate ?level name f =
++  record_call_with_counters ?accumulate ?level name f
++    ~counter_f:(fun _ -> Counters.create ())
+ 
+ let record ?accumulate ?level pass f x =
+   record_call ?accumulate ?level pass (fun () -> f x)
+ 
+ let record_with_counters ?accumulate ?level ~counter_f pass f x =
+-  record_call_internal ?accumulate ?level ~counter_f pass (fun () -> f x)
++  record_call_with_counters ?accumulate ?level ~counter_f pass (fun () -> f x)
+ 
+ let file_prefix = "file="
+ 
+diff --git a/external/merlin/src/ocaml/utils/profile.mli b/external/merlin/src/ocaml/utils/profile.mli
+index df6b0a3b2e..b80dd22f53 100644
+--- a/external/merlin/src/ocaml/utils/profile.mli
++++ b/external/merlin/src/ocaml/utils/profile.mli
+@@ -54,6 +54,25 @@ val record_call_with_counters :
+     [level] (default 1) is the least value of [Clflags.profile_level] at which
+     [pass], and any nested calls to [record_] functions, are profiled. *)
+ 
++(** Tells a profiled function whether it has to gather counter information as
++    it runs: it returns the counters when [Counting], and nothing otherwise. *)
++type _ counting =
++  | Counting : Counters.t counting
++  | Not_counting : unit counting
++
++type 'a gated = { f : 'c. 'c counting -> 'a * 'c }
++
++val record_call_with_gated_counters :
++  ?accumulate:bool -> ?level:int -> string -> 'a gated -> 'a
++(** [record_call_with_gated_counters pass gated] is like
++    [record_call_with_counters], for a pass that has to gather the counter
++    information as it runs, rather than by inspecting its result afterwards.
++    [gated.f] is called with [Counting] if the counter information is going to
++    be recorded, and with [Not_counting] otherwise.
++
++    [level] (default 1) is the least value of [Clflags.profile_level] at which
++    [pass], and any nested calls to [record_] functions, are profiled. *)
++
+ val record : ?accumulate:bool -> ?level:int -> string -> ('a -> 'b) -> 'a -> 'b
+ (** [record pass f arg] records the profile information of [f arg].
+ 
+diff --git a/external/merlin/upstream/ocaml_flambda/utils/profile.ml b/external/merlin/upstream/ocaml_flambda/utils/profile.ml
+index 7330dde8b9..bf73404b03 100644
+--- a/external/merlin/upstream/ocaml_flambda/utils/profile.ml
++++ b/external/merlin/upstream/ocaml_flambda/utils/profile.ml
+@@ -101,11 +101,22 @@ let reset () = hierarchy := create ()
+    least as detailed, so they are skipped too *)
+ let skipping = ref false
+ 
+-let record_call_internal ?(accumulate = false) ?(level = 1) ?counter_f name f =
++type _ counting =
++  | Counting : Counters.t counting
++  | Not_counting : unit counting
++
++type 'a gated = { f : 'c. 'c counting -> 'a * 'c }
++
++let not_counting { f } =
++  let result, () = f Not_counting in
++  result
++
++let record_call_with_gated_counters ?(accumulate = false) ?(level = 1) name
++    gated =
+   if !Clflags.profile_level = 0 || !skipping then
+-    f ()
++    not_counting gated
+   else if !Clflags.profile_level < level then
+-    Misc.protect_refs [R (skipping, true)] f
++    Misc.protect_refs [R (skipping, true)] (fun () -> not_counting gated)
+   else
+   let E prev_hierarchy = !hierarchy in
+   let start_measure = Measure.create () in
+@@ -124,16 +135,13 @@ let record_call_internal ?(accumulate = false) ?(level = 1) ?counter_f name f =
+   in
+   hierarchy := E this_table;
+   let counters = ref (Counters.create ()) in
+-  Misc.try_finally (
+-    match counter_f with
+-    | Some counter_f ->
+-        fun () ->
+-          let result = f () in
+-          if List.mem `Counters !Clflags.profile_columns then
+-            counters := counter_f result;
+-          result
+-    | None -> f
+-    )
++  Misc.try_finally (fun () ->
++      if List.mem `Counters !Clflags.profile_columns then begin
++        let result, result_counters = gated.f Counting in
++        counters := result_counters;
++        result
++      end else
++        not_counting gated)
+     ~always:(fun () ->
+         hierarchy := E prev_hierarchy;
+         let end_measure = Measure.create ~counters:(!counters) () in
+@@ -141,16 +149,23 @@ let record_call_internal ?(accumulate = false) ?(level = 1) ?counter_f name f =
+           Measure_diff.accumulate this_measure_diff start_measure end_measure in
+         Hashtbl.add prev_hierarchy name (measure_diff, E this_table))
+ 
+-let record_call = record_call_internal ?counter_f:None
++let record_call_with_counters ?accumulate ?level ~counter_f name f =
++  record_call_with_gated_counters ?accumulate ?level name
++    { f = fun (type c) (counting : c counting) : (_ * c) ->
++        let result = f () in
++        match counting with
++        | Counting -> result, (counter_f result : Counters.t)
++        | Not_counting -> result, () }
+ 
+-let record_call_with_counters ?accumulate ?level ~counter_f =
+-  record_call_internal ?accumulate ?level ~counter_f
++let record_call ?accumulate ?level name f =
++  record_call_with_counters ?accumulate ?level name f
++    ~counter_f:(fun _ -> Counters.create ())
+ 
+ let record ?accumulate ?level pass f x =
+   record_call ?accumulate ?level pass (fun () -> f x)
+ 
+ let record_with_counters ?accumulate ?level ~counter_f pass f x =
+-  record_call_internal ?accumulate ?level ~counter_f pass (fun () -> f x)
++  record_call_with_counters ?accumulate ?level ~counter_f pass (fun () -> f x)
+ 
+ let file_prefix = "file="
+ 
+diff --git a/external/merlin/upstream/ocaml_flambda/utils/profile.mli b/external/merlin/upstream/ocaml_flambda/utils/profile.mli
+index 926d666c16..d339cdc496 100644
+--- a/external/merlin/upstream/ocaml_flambda/utils/profile.mli
++++ b/external/merlin/upstream/ocaml_flambda/utils/profile.mli
+@@ -54,6 +54,25 @@ val record_call_with_counters :
+     [level] (default 1) is the least value of [Clflags.profile_level] at which
+     [pass], and any nested calls to [record_] functions, are profiled. *)
+ 
++(** Tells a profiled function whether it has to gather counter information as
++    it runs: it returns the counters when [Counting], and nothing otherwise. *)
++type _ counting =
++  | Counting : Counters.t counting
++  | Not_counting : unit counting
++
++type 'a gated = { f : 'c. 'c counting -> 'a * 'c }
++
++val record_call_with_gated_counters :
++  ?accumulate:bool -> ?level:int -> string -> 'a gated -> 'a
++(** [record_call_with_gated_counters pass gated] is like
++    [record_call_with_counters], for a pass that has to gather the counter
++    information as it runs, rather than by inspecting its result afterwards.
++    [gated.f] is called with [Counting] if the counter information is going to
++    be recorded, and with [Not_counting] otherwise.
++
++    [level] (default 1) is the least value of [Clflags.profile_level] at which
++    [pass], and any nested calls to [record_] functions, are profiled. *)
++
+ val record : ?accumulate:bool -> ?level:int -> string -> ('a -> 'b) -> 'a -> 'b
+ (** [record pass f arg] records the profile information of [f arg].
+ 
+diff --git a/utils/profile.ml b/utils/profile.ml
+index 7330dde8b9..bf73404b03 100644
+--- a/utils/profile.ml
++++ b/utils/profile.ml
+@@ -101,11 +101,22 @@ let reset () = hierarchy := create ()
+    least as detailed, so they are skipped too *)
+ let skipping = ref false
+ 
+-let record_call_internal ?(accumulate = false) ?(level = 1) ?counter_f name f =
++type _ counting =
++  | Counting : Counters.t counting
++  | Not_counting : unit counting
++
++type 'a gated = { f : 'c. 'c counting -> 'a * 'c }
++
++let not_counting { f } =
++  let result, () = f Not_counting in
++  result
++
++let record_call_with_gated_counters ?(accumulate = false) ?(level = 1) name
++    gated =
+   if !Clflags.profile_level = 0 || !skipping then
+-    f ()
++    not_counting gated
+   else if !Clflags.profile_level < level then
+-    Misc.protect_refs [R (skipping, true)] f
++    Misc.protect_refs [R (skipping, true)] (fun () -> not_counting gated)
+   else
+   let E prev_hierarchy = !hierarchy in
+   let start_measure = Measure.create () in
+@@ -124,16 +135,13 @@ let record_call_internal ?(accumulate = false) ?(level = 1) ?counter_f name f =
+   in
+   hierarchy := E this_table;
+   let counters = ref (Counters.create ()) in
+-  Misc.try_finally (
+-    match counter_f with
+-    | Some counter_f ->
+-        fun () ->
+-          let result = f () in
+-          if List.mem `Counters !Clflags.profile_columns then
+-            counters := counter_f result;
+-          result
+-    | None -> f
+-    )
++  Misc.try_finally (fun () ->
++      if List.mem `Counters !Clflags.profile_columns then begin
++        let result, result_counters = gated.f Counting in
++        counters := result_counters;
++        result
++      end else
++        not_counting gated)
+     ~always:(fun () ->
+         hierarchy := E prev_hierarchy;
+         let end_measure = Measure.create ~counters:(!counters) () in
+@@ -141,16 +149,23 @@ let record_call_internal ?(accumulate = false) ?(level = 1) ?counter_f name f =
+           Measure_diff.accumulate this_measure_diff start_measure end_measure in
+         Hashtbl.add prev_hierarchy name (measure_diff, E this_table))
+ 
+-let record_call = record_call_internal ?counter_f:None
++let record_call_with_counters ?accumulate ?level ~counter_f name f =
++  record_call_with_gated_counters ?accumulate ?level name
++    { f = fun (type c) (counting : c counting) : (_ * c) ->
++        let result = f () in
++        match counting with
++        | Counting -> result, (counter_f result : Counters.t)
++        | Not_counting -> result, () }
+ 
+-let record_call_with_counters ?accumulate ?level ~counter_f =
+-  record_call_internal ?accumulate ?level ~counter_f
++let record_call ?accumulate ?level name f =
++  record_call_with_counters ?accumulate ?level name f
++    ~counter_f:(fun _ -> Counters.create ())
+ 
+ let record ?accumulate ?level pass f x =
+   record_call ?accumulate ?level pass (fun () -> f x)
+ 
+ let record_with_counters ?accumulate ?level ~counter_f pass f x =
+-  record_call_internal ?accumulate ?level ~counter_f pass (fun () -> f x)
++  record_call_with_counters ?accumulate ?level ~counter_f pass (fun () -> f x)
+ 
+ let file_prefix = "file="
+ 
+diff --git a/utils/profile.mli b/utils/profile.mli
+index 926d666c16..d339cdc496 100644
+--- a/utils/profile.mli
++++ b/utils/profile.mli
+@@ -54,6 +54,25 @@ val record_call_with_counters :
+     [level] (default 1) is the least value of [Clflags.profile_level] at which
+     [pass], and any nested calls to [record_] functions, are profiled. *)
+ 
++(** Tells a profiled function whether it has to gather counter information as
++    it runs: it returns the counters when [Counting], and nothing otherwise. *)
++type _ counting =
++  | Counting : Counters.t counting
++  | Not_counting : unit counting
++
++type 'a gated = { f : 'c. 'c counting -> 'a * 'c }
++
++val record_call_with_gated_counters :
++  ?accumulate:bool -> ?level:int -> string -> 'a gated -> 'a
++(** [record_call_with_gated_counters pass gated] is like
++    [record_call_with_counters], for a pass that has to gather the counter
++    information as it runs, rather than by inspecting its result afterwards.
++    [gated.f] is called with [Counting] if the counter information is going to
++    be recorded, and with [Not_counting] otherwise.
++
++    [level] (default 1) is the least value of [Clflags.profile_level] at which
++    [pass], and any nested calls to [record_] functions, are profiled. *)
++
+ val record : ?accumulate:bool -> ?level:int -> string -> ('a -> 'b) -> 'a -> 'b
+ (** [record pass f arg] records the profile information of [f arg].
+ 

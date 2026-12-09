@@ -1,0 +1,523 @@
+Make camlbench d0066a553b393c2e6b9b90ebaf68705f68e9b8ca compile with the OxCaml
+compiler at 5.4.0-ox18 (49337d3a05f9fc02c153e54a031e98e59f093dc2).
+
+The standard library changed after the corpus was last updated: the parameters
+of ref, result and option now have kind any, and channel and bytes functions
+take local arguments. Declarations of the corpus restating them are annotated
+accordingly. Only int_repr changes code: its byte accessors become the
+primitives the standard library defines them as.
+
+This covers what packages/patdiff/bin/main.exe depends on, not the other
+libraries of the corpus.
+
+784b8cf92201365541c4dd0129051f4d42a12d09.patch is a symbolic link to this file:
+that revision of main needs the same changes.
+
+diff --git a/packages/base/src/import0.ml b/packages/base/src/import0.ml
+index 92e9301..a3ce5ee 100644
+--- a/packages/base/src/import0.ml
++++ b/packages/base/src/import0.ml
+@@ -41,7 +41,7 @@ include (
+     with module Unit := Shadow_stdlib.Unit)
+ [@ocaml.warning "-3"]
+ *)
+-type 'a ref = 'a Stdlib.ref = { mutable contents : 'a }
++type ('a : any) ref = 'a Stdlib.ref = { mutable contents : 'a }
+ 
+ (* Reshuffle [Stdlib] so that we choose the modules using labels when available. *)
+ module Stdlib = struct
+diff --git a/packages/base/src/option.ml b/packages/base/src/option.ml
+index bea5f67..794add7 100644
+--- a/packages/base/src/option.ml
++++ b/packages/base/src/option.ml
+@@ -57,7 +57,7 @@ include (
+       [@@@end]
+     end)
+ 
+-type 'a t = 'a option =
++type ('a : any) t = 'a option =
+   | None
+   | Some of 'a
+ 
+diff --git a/packages/base/src/option.mli b/packages/base/src/option.mli
+index 3409068..ae50fc4 100644
+--- a/packages/base/src/option.mli
++++ b/packages/base/src/option.mli
+@@ -19,7 +19,7 @@ open! Import
+ 
+ (** {2 Type and Interfaces} *)
+ 
+-type 'a t = 'a option =
++type ('a : any) t = 'a option =
+   | None
+   | Some of 'a
+ [@@deriving_inline compare ~localize, globalize, hash, sexp_grammar]
+diff --git a/packages/base/src/ref.ml b/packages/base/src/ref.ml
+index 6c83ccf..ccf2bbd 100644
+--- a/packages/base/src/ref.ml
++++ b/packages/base/src/ref.ml
+@@ -47,7 +47,7 @@ include (
+    in general, syntax extensions tend to use the implementation when available rather than
+    using the alias.  Here that would lead to use the record representation [ { mutable
+    contents : 'a } ] which would result in different (and unwanted) behavior.  *)
+-type 'a t = 'a ref = { mutable contents : 'a }
++type ('a : any) t = 'a ref = { mutable contents : 'a }
+ 
+ external create : 'a -> ('a t[@local_opt]) = "%makemutable"
+ external ( ! ) : ('a t[@local_opt]) -> 'a = "%field0"
+diff --git a/packages/base/src/ref.mli b/packages/base/src/ref.mli
+index e484381..ea2683e 100644
+--- a/packages/base/src/ref.mli
++++ b/packages/base/src/ref.mli
+@@ -3,7 +3,7 @@
+ 
+ open! Import
+ 
+-type 'a t = 'a Stdlib.ref = { mutable contents : 'a }
++type ('a : any) t = 'a Stdlib.ref = { mutable contents : 'a }
+ [@@deriving_inline compare ~localize, equal ~localize, globalize, sexp, sexp_grammar]
+ 
+ include Ppx_compare_lib.Comparable.S1 with type 'a t := 'a t
+diff --git a/packages/base/src/result.ml b/packages/base/src/result.ml
+index d095d77..67644c1 100644
+--- a/packages/base/src/result.ml
++++ b/packages/base/src/result.ml
+@@ -1,7 +1,7 @@
+ open! Import
+ module Either = Either0
+ 
+-type ('a, 'b) t = ('a, 'b) Stdlib.result =
++type ('a : any, 'b : any) t = ('a, 'b) Stdlib.result =
+   | Ok of 'a
+   | Error of 'b
+ [@@deriving_inline sexp, sexp_grammar, compare ~localize, equal ~localize, hash]
+@@ -285,7 +285,7 @@ let ok_or_failwith = function
+ ;;
+ 
+ module Export = struct
+-  type ('ok, 'err) _result = ('ok, 'err) t =
++  type ('ok : any, 'err : any) _result = ('ok, 'err) t =
+     | Ok of 'ok
+     | Error of 'err
+ 
+diff --git a/packages/base/src/result.mli b/packages/base/src/result.mli
+index 618aa33..a436561 100644
+--- a/packages/base/src/result.mli
++++ b/packages/base/src/result.mli
+@@ -14,7 +14,7 @@ open! Import
+ 
+     The return type of [pred] could be [nat option], but [(nat, string)
+     Result.t] gives more control over the error message. *)
+-type ('ok, 'err) t = ('ok, 'err) Stdlib.result =
++type ('ok : any, 'err : any) t = ('ok, 'err) Stdlib.result =
+   | Ok of 'ok
+   | Error of 'err
+ [@@deriving_inline
+@@ -94,7 +94,7 @@ val ok_if_true : bool -> error:'err -> (unit, 'err) t
+ val try_with : (unit -> 'a) -> ('a, exn) t
+ 
+ module Export : sig
+-  type ('ok, 'err) _result = ('ok, 'err) t =
++  type ('ok : any, 'err : any) _result = ('ok, 'err) t =
+     | Ok of 'ok
+     | Error of 'err
+ 
+diff --git a/packages/core/core/src/core_pervasives.mli b/packages/core/core/src/core_pervasives.mli
+index 95a9b37..a901e3a 100644
+--- a/packages/core/core/src/core_pervasives.mli
++++ b/packages/core/core/src/core_pervasives.mli
+@@ -842,7 +842,7 @@ val open_out_bin : string -> Stdlib.out_channel
+   \    mode, this function behaves like {!Caml.open_out}. "]
+ [@@deprecated "[since 2016-04] Use [Out_channel.create]"]
+ 
+-val open_out_gen : Stdlib.open_flag list -> int -> string -> Stdlib.out_channel
++val open_out_gen : Stdlib.open_flag list @ local -> int -> string -> Stdlib.out_channel
+ [@@ocaml.doc
+   " [open_out_gen mode perm filename] opens the named file for writing,\n\
+   \    as described above. The extra argument [mode]\n\
+@@ -864,19 +864,19 @@ val flush_all : unit -> unit
+ [@@ocaml.doc " Flush all open output channels; ignore errors. "]
+ [@@deprecated "[since 2016-04]"]
+ 
+-val output_char : Stdlib.out_channel -> char -> unit
++val output_char : Stdlib.out_channel @ local -> char -> unit
+ [@@ocaml.doc " Write the character on the given output channel. "]
+ [@@deprecated "[since 2016-04] Use [Out_channel.output_char]"]
+ 
+-val output_string : Stdlib.out_channel -> string -> unit
++val output_string : Stdlib.out_channel @ local -> string @ local -> unit
+ [@@ocaml.doc " Write the string on the given output channel. "]
+ [@@deprecated "[since 2016-04] Use [Out_channel.output_string]"]
+ 
+-val output_bytes : Stdlib.out_channel -> bytes -> unit
++val output_bytes : Stdlib.out_channel @ local -> bytes @ local read -> unit
+ [@@ocaml.doc " Write the byte sequence on the given output channel. "]
+ [@@deprecated "[since 2016-04] Core doesn't yet support bytes."]
+ 
+-val output : Stdlib.out_channel -> bytes -> int -> int -> unit
++val output : Stdlib.out_channel @ local -> bytes @ local read -> int -> int -> unit
+ [@@ocaml.doc
+   " [output oc buf pos len] writes [len] characters from byte sequence [buf],\n\
+   \    starting at offset [pos], to the given output channel [oc].\n\
+@@ -884,19 +884,19 @@ val output : Stdlib.out_channel -> bytes -> int -> int -> unit
+   \    designate a valid range of [buf]. "]
+ [@@deprecated "[since 2016-04] Core doesn't yet support bytes."]
+ 
+-val output_substring : Stdlib.out_channel -> string -> int -> int -> unit
++val output_substring : Stdlib.out_channel @ local -> string @ local -> int -> int -> unit
+ [@@ocaml.doc
+   " Same as [output] but take a string as argument instead of\n    a byte sequence. "]
+ [@@deprecated "[since 2016-04] Use [Out_channel.output]"]
+ 
+-val output_byte : Stdlib.out_channel -> int -> unit
++val output_byte : Stdlib.out_channel @ local -> int -> unit
+ [@@ocaml.doc
+   " Write one 8-bit integer (as the single character with that code)\n\
+   \    on the given output channel. The given integer is taken modulo\n\
+   \    256. "]
+ [@@deprecated "[since 2016-04] Use [Out_channel.output_byte]"]
+ 
+-val output_binary_int : Stdlib.out_channel -> int -> unit
++val output_binary_int : Stdlib.out_channel @ local -> int -> unit
+ [@@ocaml.doc
+   " Write one integer in binary format (4 bytes, big-endian)\n\
+   \    on the given output channel.\n\
+@@ -906,7 +906,7 @@ val output_binary_int : Stdlib.out_channel -> int -> unit
+   \    all machines for a given version of OCaml. "]
+ [@@deprecated "[since 2016-04] Use [Out_channel.output_binary_int]"]
+ 
+-val output_value : Stdlib.out_channel -> 'a -> unit
++val output_value : Stdlib.out_channel @ local -> 'a -> unit
+ [@@ocaml.doc
+   " Write the representation of a structured value of any type\n\
+   \    to a channel. Circularities and sharing inside the value\n\
+@@ -916,7 +916,7 @@ val output_value : Stdlib.out_channel -> 'a -> unit
+   \    to {!Marshal.to_channel} with an empty list of flags. "]
+ [@@deprecated "[since 2016-04] Use [Out_channel.output_value]"]
+ 
+-val seek_out : Stdlib.out_channel -> int -> unit
++val seek_out : Stdlib.out_channel @ local -> int -> unit
+ [@@ocaml.doc
+   " [seek_out chan pos] sets the current writing position to [pos]\n\
+   \    for channel [chan]. This works only for regular files. On\n\
+@@ -952,7 +952,7 @@ val close_out_noerr : Stdlib.out_channel -> unit
+ [@@ocaml.doc " Same as [close_out], but ignore all errors. "]
+ [@@deprecated "[since 2016-04] Use [Out_channel.close] and catch exceptions"]
+ 
+-val set_binary_mode_out : Stdlib.out_channel -> bool -> unit
++val set_binary_mode_out : Stdlib.out_channel @ local -> bool -> unit
+ [@@ocaml.doc
+   " [set_binary_mode_out oc true] sets the channel [oc] to binary\n\
+   \    mode: no translations take place during output.\n\
+@@ -980,7 +980,7 @@ val open_in_bin : string -> Stdlib.in_channel
+   \    mode, this function behaves like {!Caml.open_in}. "]
+ [@@deprecated "[since 2016-04] Use [In_channel.create]"]
+ 
+-val open_in_gen : Stdlib.open_flag list -> int -> string -> Stdlib.in_channel
++val open_in_gen : Stdlib.open_flag list @ local -> int -> string -> Stdlib.in_channel
+ [@@ocaml.doc
+   " [open_in_gen mode perm filename] opens the named file for reading,\n\
+   \    as described above. The extra arguments\n\
+@@ -1004,7 +1004,7 @@ val input_line : Stdlib.in_channel -> string
+   \    at the beginning of line. "]
+ [@@deprecated "[since 2016-04] Use [In_channel.input_line]"]
+ 
+-val input : Stdlib.in_channel -> bytes -> int -> int -> int
++val input : Stdlib.in_channel @ local -> bytes @ local -> int -> int -> int
+ [@@ocaml.doc
+   " [input ic buf pos len] reads up to [len] characters from\n\
+   \    the given channel [ic], storing them in byte sequence [buf], starting at\n\
+@@ -1023,7 +1023,7 @@ val input : Stdlib.in_channel -> bytes -> int -> int -> int
+   \    do not designate a valid range of [buf]. "]
+ [@@deprecated "[since 2016-04] Core doesn't yet support bytes."]
+ 
+-val really_input : Stdlib.in_channel -> bytes -> int -> int -> unit
++val really_input : Stdlib.in_channel @ local -> bytes @ local -> int -> int -> unit
+ [@@ocaml.doc
+   " [really_input ic buf pos len] reads [len] characters from channel [ic],\n\
+   \    storing them in byte sequence [buf], starting at character number [pos].\n\
+@@ -1033,7 +1033,7 @@ val really_input : Stdlib.in_channel -> bytes -> int -> int -> unit
+   \    [pos] and [len] do not designate a valid range of [buf]. "]
+ [@@deprecated "[since 2016-04] Core doesn't yet support bytes."]
+ 
+-val really_input_string : Stdlib.in_channel -> int -> string
++val really_input_string : Stdlib.in_channel @ local -> int -> string
+ [@@ocaml.doc
+   " [really_input_string ic len] reads [len] characters from channel [ic]\n\
+   \    and returns them in a new string.\n\
+@@ -1065,7 +1065,7 @@ val input_value : Stdlib.in_channel -> 'a
+   \    in particular concerning the lack of type safety. "]
+ [@@deprecated "[since 2016-04] Use [In_channel.unsafe_input_value]"]
+ 
+-val seek_in : Stdlib.in_channel -> int -> unit
++val seek_in : Stdlib.in_channel @ local -> int -> unit
+ [@@ocaml.doc
+   " [seek_in chan pos] sets the current reading position to [pos]\n\
+   \    for channel [chan]. This works only for regular files. On\n\
+@@ -1098,7 +1098,7 @@ val close_in_noerr : Stdlib.in_channel -> unit
+ [@@ocaml.doc " Same as [close_in], but ignore all errors. "]
+ [@@deprecated "[since 2016-04] Use [In_channel.close] and catch exceptions"]
+ 
+-val set_binary_mode_in : Stdlib.in_channel -> bool -> unit
++val set_binary_mode_in : Stdlib.in_channel @ local -> bool -> unit
+ [@@ocaml.doc
+   " [set_binary_mode_in ic true] sets the channel [ic] to binary\n\
+   \    mode: no translations take place during input.\n\
+@@ -1113,10 +1113,10 @@ val set_binary_mode_in : Stdlib.in_channel -> bool -> unit
+ [@@@ocaml.text " {7 Operations on large files} "]
+ 
+ module LargeFile : sig
+-  val seek_out : Stdlib.out_channel -> int64 -> unit
++  val seek_out : Stdlib.out_channel @ local -> int64 @ local -> unit
+   val pos_out : Stdlib.out_channel -> int64
+   val out_channel_length : Stdlib.out_channel -> int64
+-  val seek_in : Stdlib.in_channel -> int64 -> unit
++  val seek_in : Stdlib.in_channel @ local -> int64 @ local -> unit
+   val pos_in : Stdlib.in_channel -> int64
+   val in_channel_length : Stdlib.in_channel -> int64
+ end
+@@ -1131,20 +1131,20 @@ end
+ 
+ [@@@ocaml.text " {6 References} "]
+ 
+-type 'a ref = 'a Stdlib.ref = { mutable contents : 'a }
++type ('a : any) ref = 'a Stdlib.ref = { mutable contents : 'a }
+ [@@ocaml.doc
+   " The type of references (mutable indirection cells) containing\n\
+   \    a value of type ['a]. "]
+ 
+-external ref : 'a -> ('a ref[@local_opt]) = "%makemutable"
++external ref : ('a : any). 'a -> ('a ref[@local_opt]) = "%makemutable" [@@layout_poly]
+ [@@ocaml.doc " Return a fresh reference containing the given value. "]
+ 
+-external ( ! ) : ('a ref[@local_opt]) -> 'a = "%field0"
++external ( ! ) : ('a : any). ('a ref[@local_opt]) -> 'a = "%field0_singleton" [@@layout_poly]
+ [@@ocaml.doc
+   " [!r] returns the current contents of reference [r].\n\
+   \    Equivalent to [fun r -> r.contents]. "]
+ 
+-external ( := ) : ('a ref[@local_opt]) -> 'a -> unit = "%setfield0"
++external ( := ) : ('a : any). ('a ref[@local_opt]) -> 'a -> unit = "%setfield0_singleton" [@@layout_poly]
+ [@@ocaml.doc
+   " [r := a] stores the value of [a] in reference [r].\n\
+   \    Equivalent to [fun r v -> r.contents <- v]. "]
+@@ -1161,7 +1161,7 @@ external decr : (int ref[@local_opt]) -> unit = "%decr"
+ 
+ [@@@ocaml.text " Result type "]
+ 
+-type ('a, 'b) result = ('a, 'b) Stdlib.result =
++type ('a : any, 'b : any) result = ('a, 'b) Stdlib.result =
+   | Ok of 'a
+   | Error of 'b
+ 
+@@ -1281,7 +1281,7 @@ val at_exit : (unit -> unit) -> unit
+ 
+ val valid_float_lexem : string -> string [@@deprecated "[since 2015-11] Do not use."]
+ 
+-val unsafe_really_input : Stdlib.in_channel -> bytes -> int -> int -> unit
++val unsafe_really_input : Stdlib.in_channel @ local -> bytes @ local -> int -> int -> unit
+ [@@deprecated "[since 2015-11] Do not use."]
+ 
+ val do_at_exit : unit -> unit [@@deprecated "[since 2015-11] Do not use."]
+diff --git a/packages/core/core/src/option.mli b/packages/core/core/src/option.mli
+index 8a50e80..51e3123 100644
+--- a/packages/core/core/src/option.mli
++++ b/packages/core/core/src/option.mli
+@@ -15,7 +15,7 @@ end
+ include module type of struct
+     include Base.Option
+   end
+-  with type 'a t := 'a option
++  with type ('a : any) t := 'a option
+ [@@ocaml.doc " @inline "]
+ 
+ include Comparator.Derived with type 'a t := 'a t
+diff --git a/packages/core/core/src/ref.mli b/packages/core/core/src/ref.mli
+index 2c75ea6..2f4df3f 100644
+--- a/packages/core/core/src/ref.mli
++++ b/packages/core/core/src/ref.mli
+@@ -3,7 +3,7 @@
+ open! Import
+ open Perms.Export
+ 
+-type 'a t = 'a Base.Ref.t = { mutable contents : 'a }
++type ('a : any) t = 'a Base.Ref.t = { mutable contents : 'a }
+ [@@deriving bin_io ~localize, quickcheck, typerep]
+ 
+ include sig
+@@ -18,7 +18,7 @@ end
+ include module type of struct
+     include Base.Ref
+   end
+-  with type 'a t := 'a t
++  with type ('a : any) t := 'a t
+ [@@ocaml.doc " @inline "]
+ 
+ module Permissioned : sig
+diff --git a/packages/core/core/src/result.ml b/packages/core/core/src/result.ml
+index 3961ce6..2ea7af8 100644
+--- a/packages/core/core/src/result.ml
++++ b/packages/core/core/src/result.ml
+@@ -13,7 +13,7 @@ module Result = Base.Result
+ 
+ module Stable = struct
+   module V1 = struct
+-    type ('a, 'b) t = ('a, 'b) Result.t =
++    type ('a : any, 'b : any) t = ('a, 'b) Result.t =
+       | Ok of 'a
+       | Error of 'b
+     [@@deriving
+@@ -228,7 +228,7 @@ module Stable = struct
+ 
+         [@@@ocaml.warning "-34"]
+ 
+-        type ('a, 'b) derived_on = ('a, 'b) t =
++        type ('a : any, 'b : any) derived_on = ('a, 'b) t =
+           | Ok of 'a
+           | Error of 'b
+ 
+diff --git a/packages/core/core/src/result.mli b/packages/core/core/src/result.mli
+index 13d6c09..c7c56f3 100644
+--- a/packages/core/core/src/result.mli
++++ b/packages/core/core/src/result.mli
+@@ -2,7 +2,7 @@
+ 
+ open! Import
+ 
+-type ('a, 'b) t = ('a, 'b) Base.Result.t =
++type ('a : any, 'b : any) t = ('a, 'b) Base.Result.t =
+   | Ok of 'a
+   | Error of 'b
+ [@@deriving bin_io ~localize, compare, equal, globalize, hash, typerep, sexp, diff]
+@@ -135,12 +135,12 @@ end
+ [@@ocaml.doc "@inline"] [@@merlin.hide]
+ 
+ include
+-  module type of Base.Result with type ('a, 'b) t := ('a, 'b) t
++  module type of Base.Result with type ('a : any, 'b : any) t := ('a, 'b) t
+ [@@ocaml.doc " @inline "]
+ 
+ module Stable : sig
+   module V1 : sig
+-    type nonrec ('ok, 'err) t = ('ok, 'err) t =
++    type nonrec ('ok : any, 'err : any) t = ('ok, 'err) t =
+       | Ok of 'ok
+       | Error of 'err
+     [@@deriving bin_io ~localize, equal, sexp_grammar]
+diff --git a/packages/dune_configurator/src/import.ml b/packages/dune_configurator/src/import.ml
+index 30b1712..5108a30 100644
+--- a/packages/dune_configurator/src/import.ml
++++ b/packages/dune_configurator/src/import.ml
+@@ -8,7 +8,7 @@ let die fmt = Printf.ksprintf (fun s -> raise (Fatal_error s)) fmt
+ let warn fmt = Printf.ksprintf (fun msg -> prerr_endline ("Warning: " ^ msg)) fmt
+ 
+ module Result = struct
+-  type ('a, 'b) t = ('a, 'b) result =
++  type ('a : any, 'b : any) t = ('a, 'b) result =
+     | Ok of 'a
+     | Error of 'b
+ 
+diff --git a/packages/int_repr/src/int_repr.ml b/packages/int_repr/src/int_repr.ml
+index cf5011f..d44ce77 100644
+--- a/packages/int_repr/src/int_repr.ml
++++ b/packages/int_repr/src/int_repr.ml
+@@ -1772,6 +1772,14 @@ module Bytes = struct
+   module Bytes = struct
+     include Bytes
+ 
++    external get_uint8 : Bytes.t -> int -> int = "%bytes_safe_get"
++    external get_uint16_ne : Bytes.t -> int -> int = "%caml_bytes_get16"
++    external get_int32_ne : Bytes.t -> int -> Stdlib.Int32.t = "%caml_bytes_get32"
++    external get_int64_ne : Bytes.t -> int -> Stdlib.Int64.t = "%caml_bytes_get64"
++    external set_uint8 : Bytes.t -> int -> int -> unit = "%bytes_safe_set"
++    external set_uint16_ne : Bytes.t -> int -> int -> unit = "%caml_bytes_set16"
++    external set_int32_ne : Bytes.t -> int -> Stdlib.Int32.t -> unit = "%caml_bytes_set32"
++
+     external set_int64_ne
+       :  Bytes.t
+       -> int
+diff --git a/packages/sexplib/src/lexer.mll b/packages/sexplib/src/lexer.mll
+index af4ddcc..b7295b7 100644
+--- a/packages/sexplib/src/lexer.mll
++++ b/packages/sexplib/src/lexer.mll
+@@ -55,7 +55,7 @@
+       type t
+       val create : int -> t
+       val add_char : t -> char -> unit
+-      val add_subbytes : t -> bytes -> int -> int -> unit
++      val add_subbytes : t -> bytes @ local read -> int -> int -> unit
+       val add_lexeme : t -> lexbuf -> unit
+       val clear : t -> unit
+       val of_buffer : Buffer.t -> t
+@@ -296,7 +296,7 @@ and scan_block_comment buf locs = parse
+         let create n = {contents = Buffer.create n; lexeme = Buffer.create n}
+         let of_buffer contents = { contents; lexeme = Buffer.create 64 }
+         let add_char t ch = Buffer.add_char t.contents ch
+-        let add_subbytes t str ofs len = Buffer.add_subbytes t.contents str ofs len
++        let add_subbytes t (str @ local read) ofs len = Buffer.add_subbytes t.contents str ofs len
+         let add_lexeme t lexbuf = Buffer.add_string t.lexeme (Lexing.lexeme lexbuf)
+         let clear t = Buffer.clear t.lexeme; Buffer.clear t.contents
+       end
+diff --git a/packages/stdio/src/in_channel.mli b/packages/stdio/src/in_channel.mli
+index 3828577..66cad26 100644
+--- a/packages/stdio/src/in_channel.mli
++++ b/packages/stdio/src/in_channel.mli
+@@ -92,7 +92,7 @@ val iter_lines
+ 
+ (** This works only for regular files.  On files of other kinds, the behavior is
+     unspecified. *)
+-val seek : t -> int64 -> unit
++val seek : t @ local -> int64 @ local -> unit
+ 
+ val pos : t -> int64
+ 
+@@ -104,7 +104,7 @@ val length : t -> int64
+ 
+ (** same as [Pervasives.set_binary_mode_in], only applicable for Windows or Cygwin, no-op
+     otherwise *)
+-val set_binary_mode : t -> bool -> unit
++val set_binary_mode : t @ local -> bool -> unit
+ 
+ (** [read_lines filename] reads the full contents of file and returns it as a list of
+     lines, closing the file when it's done.  It's the equivalent of [with_file fname
+diff --git a/packages/stdio/src/out_channel.mli b/packages/stdio/src/out_channel.mli
+index 736638d..04b9d56 100644
+--- a/packages/stdio/src/out_channel.mli
++++ b/packages/stdio/src/out_channel.mli
+@@ -65,19 +65,19 @@ val close : t -> unit
+ (** [close_no_err] tries to flush and close [t]. It does not raise.*)
+ val close_no_err : t -> unit
+ 
+-val set_binary_mode : t -> bool -> unit
++val set_binary_mode : t @ local -> bool -> unit
+ val flush : t -> unit
+ val output : t -> buf:bytes -> pos:int -> len:int -> unit
+-val output_string : t -> string -> unit
++val output_string : t @ local -> string @ local -> unit
+ val output_substring : t -> buf:string -> pos:int -> len:int -> unit
+-val output_bytes : t -> Bytes.t -> unit
+-val output_char : t -> char -> unit
+-val output_byte : t -> int -> unit
+-val output_binary_int : t -> int -> unit
+-val output_buffer : t -> Buffer.t -> unit
++val output_bytes : t @ local -> Bytes.t @ local read -> unit
++val output_char : t @ local -> char -> unit
++val output_byte : t @ local -> int -> unit
++val output_binary_int : t @ local -> int -> unit
++val output_buffer : t @ local -> Buffer.t -> unit
+ 
+ (** OCaml's internal Marshal format *)
+-val output_value : t -> _ -> unit
++val output_value : t @ local -> _ -> unit
+ 
+ val newline : t -> unit
+ 
+@@ -124,7 +124,7 @@ val print_endline : string -> unit
+     [stderr] *)
+ val prerr_endline : string -> unit
+ 
+-val seek : t -> int64 -> unit
++val seek : t @ local -> int64 @ local -> unit
+ val pos : t -> int64
+ val length : t -> int64
+ 

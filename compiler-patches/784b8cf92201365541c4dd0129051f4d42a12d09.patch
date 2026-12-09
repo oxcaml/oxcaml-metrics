@@ -1,0 +1,6 @@
+The OxCaml compiler at 784b8cf92201365541c4dd0129051f4d42a12d09 records the
+counters of the cfg_final and emit_final passes as it is: that commit merges
+oxcaml/oxcaml#8496, the last of the pull requests adding them.
+
+This patch is hence empty. It exists so that every measured revision has a file
+in this directory.
