@@ -14,6 +14,7 @@
         <header>
             <h1>OxCaml Metrics Dashboard</h1>
             <p class="subtitle">Commit: {{COMMIT_HASH}}</p>
+            <p class="page-links"><a href="codegen.html">Code generation dashboard</a></p>
             <div id="status" class="status"></div>
         </header>
 
@@ -56,7 +57,7 @@
                 <section class="chart-section">
                     <h2>Total size changes (over previous displayed point)</h2>
                     <div class="table-container">
-                        <table id="dataTable">
+                        <table id="dataTable" class="data-table">
                             <thead>
                                 <tr>
                                     <th>PR #(s)</th>
@@ -94,7 +95,7 @@
                 <section class="chart-section">
                     <h2>Counter changes (over previous displayed point)</h2>
                     <div class="table-container">
-                        <table id="counterDataTable">
+                        <table id="counterDataTable" class="data-table">
                             <thead id="counterDataTableHead">
                             </thead>
                             <tbody id="counterDataTableBody">
@@ -123,7 +124,7 @@
                 <section class="chart-section">
                     <h2>Total allocation changes (over previous displayed point)</h2>
                     <div class="table-container">
-                        <table id="allocationDataTable">
+                        <table id="allocationDataTable" class="data-table">
                             <thead>
                                 <tr>
                                     <th>PR #(s)</th>
@@ -157,7 +158,7 @@
                 <section class="chart-section">
                     <h2>Total timing changes (over previous displayed point)</h2>
                     <div class="table-container">
-                        <table id="timingDataTable">
+                        <table id="timingDataTable" class="data-table">
                             <thead>
                                 <tr>
                                     <th>PR #(s)</th>

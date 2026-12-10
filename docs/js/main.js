@@ -24,14 +24,6 @@ function filterHistory(rawData, range, versionTags) {
     return rawData.filter(row => Date.parse(row.timestamp) >= cutoff);
 }
 
-function showMetricData(tabId, hasData) {
-    const tab = document.getElementById(tabId);
-    tab.querySelectorAll('.chart-section').forEach(section => {
-        section.hidden = !hasData;
-    });
-    tab.querySelector('.empty-state').hidden = hasData;
-}
-
 document.addEventListener('DOMContentLoaded', async () => {
     const dataLoader = new DataLoader();
     const historyRange = document.getElementById('history-range');

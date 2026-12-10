@@ -35,7 +35,7 @@ jobs:
       - name: Inject commit hash
         run: |
           SHORT_SHA=$(echo ${{ github.sha }} | cut -c1-8)
-          sed -i "s/{{COMMIT_HASH}}/$SHORT_SHA/g" docs/index.html
+          sed -i "s/{{COMMIT_HASH}}/$SHORT_SHA/g" docs/index.html docs/codegen.html
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3

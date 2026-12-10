@@ -1,3 +1,12 @@
+// Show the sections of a tab, or its empty state when it has no data
+function showMetricData(tabId, hasData) {
+    const tab = document.getElementById(tabId);
+    tab.querySelectorAll('.chart-section').forEach(section => {
+        section.hidden = !hasData;
+    });
+    tab.querySelector('.empty-state').hidden = hasData;
+}
+
 // Tab switching functionality
 document.addEventListener('DOMContentLoaded', function() {
     const tabButtons = document.querySelectorAll('.tab-button');

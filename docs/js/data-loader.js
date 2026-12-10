@@ -1,6 +1,8 @@
 class DataLoader {
-    constructor() {
+    // directory: directory of the repository holding the CSV files to load
+    constructor(directory = 'data') {
         this.baseURL = 'https://api.github.com/repos';
+        this.directory = directory;
         this.owner = null;
         this.repo = null;
         this.csvFiles = [];
@@ -38,14 +40,14 @@ class DataLoader {
     async discoverCSVFiles() {
         this.updateStatus('Discovering CSV files...');
 
-        const url = `${this.baseURL}/${this.owner}/${this.repo}/contents/data`;
+        const url = `${this.baseURL}/${this.owner}/${this.repo}/contents/${this.directory}`;
 
         try {
             const response = await fetch(url);
 
             if (!response.ok) {
                 if (response.status === 404) {
-                    throw new Error('Data directory not found');
+                    throw new Error(`Directory '${this.directory}' not found`);
                 } else if (response.status === 403) {
                     throw new Error('GitHub API rate limit exceeded. Please try again later.');
                 } else {
@@ -65,7 +67,7 @@ class DataLoader {
                 .sort((a, b) => a.name.localeCompare(b.name));
 
             if (this.csvFiles.length === 0) {
-                throw new Error('No CSV files found in data directory');
+                throw new Error(`No CSV files found in directory '${this.directory}'`);
             }
 
             this.updateStatus(`Found ${this.csvFiles.length} CSV file(s)`);
