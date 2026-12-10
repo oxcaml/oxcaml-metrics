@@ -9,7 +9,8 @@ class CodegenData {
         this.configurations = new Map();
 
         rawData.forEach(row => {
-            if (row.kind !== 'counter' || !row.configuration) {
+            if (row.kind !== 'counter' || !row.configuration
+                || CODEGEN_HIDDEN_COUNTERS.includes(row.name)) {
                 return;
             }
 

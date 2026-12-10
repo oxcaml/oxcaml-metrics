@@ -34,17 +34,23 @@ document.addEventListener('DOMContentLoaded', async () => {
             DEFAULT_CODEGEN_COUNTER_CATEGORY);
         fillSelect(evolutionPackage, packageOptions, ALL_PACKAGES);
 
-        // Compare by default the last two revisions measured with the first variant
-        const configurations = data.orderedConfigurations();
-        const candidates = configurations.filter(
-            configuration => configuration.variant === data.variants[0]);
-        const configurationOptions = configurations.map(
+        // Compare by default the two default variants of the last revision
+        // measured with both. Without such a revision, each selector keeps
+        // its first option.
+        const defaultComparison = data.revisions
+            .map(revision => ({
+                baseline: data.configuration(revision.name, DEFAULT_COMPARISON_BASELINE_VARIANT),
+                compared: data.configuration(revision.name, DEFAULT_COMPARISON_COMPARED_VARIANT)
+            }))
+            .filter(({ baseline, compared }) => baseline !== null && compared !== null)
+            .pop();
+        const configurationOptions = data.orderedConfigurations().map(
             configuration => ({ value: configuration.name, label: configuration.name }));
 
         fillSelect(comparisonBaseline, configurationOptions,
-            candidates[Math.max(0, candidates.length - 2)].name);
+            defaultComparison ? defaultComparison.baseline.name : null);
         fillSelect(comparisonCompared, configurationOptions,
-            candidates[candidates.length - 1].name);
+            defaultComparison ? defaultComparison.compared.name : null);
         fillSelect(comparisonPackage, packageOptions, ALL_PACKAGES);
 
         const evolutionView = new CodegenEvolutionView(data);
