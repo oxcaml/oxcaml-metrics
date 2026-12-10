@@ -7,6 +7,21 @@ function fillSelect(select, options, selectedValue) {
     });
 }
 
+// The selection that the fragment of the URL describes: a tab, then the
+// values of its selectors, as in '#comparison?baseline=ox17-O3&compared=ox18-O3'
+function selectionOfUrl() {
+    const fragment = window.location.hash.substring(1);
+    const separator = fragment.indexOf('?');
+
+    if (separator < 0) {
+        return { tab: fragment, parameters: new URLSearchParams() };
+    }
+    return {
+        tab: fragment.substring(0, separator),
+        parameters: new URLSearchParams(fragment.substring(separator + 1))
+    };
+}
+
 document.addEventListener('DOMContentLoaded', async () => {
     const dataLoader = new DataLoader('configurations');
     const evolutionVariant = document.getElementById('evolution-variant');
@@ -15,6 +30,39 @@ document.addEventListener('DOMContentLoaded', async () => {
     const comparisonBaseline = document.getElementById('comparison-baseline');
     const comparisonCompared = document.getElementById('comparison-compared');
     const comparisonPackage = document.getElementById('comparison-package');
+
+    // The selectors of each tab, by the name of their parameter in the URL
+    const selectors = {
+        evolution: {
+            variant: evolutionVariant,
+            category: evolutionCategory,
+            package: evolutionPackage
+        },
+        comparison: {
+            baseline: comparisonBaseline,
+            compared: comparisonCompared,
+            package: comparisonPackage
+        }
+    };
+
+    // Describe a tab and the values of its selectors in the URL, so that
+    // sharing the URL shares what the tab displays. An empty value, such as
+    // the one standing for all the packages, is left out.
+    function writeSelectionToUrl(tab) {
+        const parameters = new URLSearchParams();
+        Object.entries(selectors[tab]).forEach(([name, select]) => {
+            if (select.value !== '') {
+                parameters.set(name, select.value);
+            }
+        });
+
+        const query = parameters.toString();
+        history.replaceState(null, '', query ? `#${tab}?${query}` : `#${tab}`);
+    }
+
+    // Show the tab of the URL without waiting for the data
+    selectTab(selectionOfUrl().tab);
+    document.addEventListener('tabchange', event => writeSelectionToUrl(event.detail));
 
     try {
         const data = new CodegenData(await dataLoader.initialize());
@@ -53,6 +101,30 @@ document.addEventListener('DOMContentLoaded', async () => {
             defaultComparison ? defaultComparison.compared.name : null);
         fillSelect(comparisonPackage, packageOptions, ALL_PACKAGES);
 
+        // The value each selector has until the URL or the user changes it
+        const defaults = new Map(Object.values(selectors)
+            .flatMap(tabSelectors => Object.values(tabSelectors))
+            .map(select => [select, select.value]));
+
+        // Apply the selection of the URL: show its tab, and give each selector
+        // of that tab the value of the URL, or else its default value
+        function readSelectionFromUrl() {
+            const { tab, parameters } = selectionOfUrl();
+            if (!selectTab(tab)) {
+                return;
+            }
+
+            Object.entries(selectors[tab]).forEach(([name, select]) => {
+                const value = parameters.get(name);
+                const isOption = Array.from(select.options).some(option => option.value === value);
+
+                if (value !== null && !isOption) {
+                    console.warn(`Ignoring '${name}=${value}' in the URL: there is no such choice`);
+                }
+                select.value = isOption ? value : defaults.get(select);
+            });
+        }
+
         const evolutionView = new CodegenEvolutionView(data);
         const comparisonView = new CodegenComparisonView(data);
 
@@ -66,16 +138,27 @@ document.addEventListener('DOMContentLoaded', async () => {
                 comparisonBaseline.value, comparisonCompared.value, comparisonPackage.value);
         }
 
+        readSelectionFromUrl();
         renderEvolution();
         renderComparison();
 
-        [evolutionVariant, evolutionCategory, evolutionPackage].forEach(select => {
-            select.disabled = false;
-            select.addEventListener('change', renderEvolution);
+        const render = { evolution: renderEvolution, comparison: renderComparison };
+        Object.entries(selectors).forEach(([tab, tabSelectors]) => {
+            Object.values(tabSelectors).forEach(select => {
+                select.disabled = false;
+                select.addEventListener('change', () => {
+                    render[tab]();
+                    writeSelectionToUrl(tab);
+                });
+            });
         });
-        [comparisonBaseline, comparisonCompared, comparisonPackage].forEach(select => {
-            select.disabled = false;
-            select.addEventListener('change', renderComparison);
+
+        // A URL pasted or edited while the page is displayed changes its
+        // fragment only: the page is not loaded again
+        window.addEventListener('hashchange', () => {
+            readSelectionFromUrl();
+            renderEvolution();
+            renderComparison();
         });
 
     } catch (error) {
