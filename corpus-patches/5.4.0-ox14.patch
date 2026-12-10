@@ -1,0 +1,81 @@
+Make camlbench d0066a553b393c2e6b9b90ebaf68705f68e9b8ca compile with the OxCaml
+compiler at 5.4.0-ox14 (f6a86b2b2a4e8005f2586a665e088869b16f9421).
+
+The standard library changed after the corpus was last updated: the parameter
+of option now has kind any. Declarations of the corpus restating it are
+annotated accordingly.
+
+In that release, the parameters of ref and result have kind value_or_null, and
+the declarations of the corpus restating them compile as they are: these
+parameters have kind any since 5.4.0-ox15. The annotations the patches of later
+revisions add for them are hence left out, and so are those for the local
+arguments of the channel and bytes functions of the standard library, which
+come with 5.4.0-ox18. The change of these patches to int_repr is kept, although
+the release compiles the corpus without it: its byte accessors become the
+primitives the standard library defines them as. It is the only change to the
+code of the corpus, which is then the same for all the compiler revisions.
+
+This covers what packages/patdiff/bin/main.exe depends on, not the other
+libraries of the corpus.
+
+5.4.0-ox13.patch is a symbolic link to this file: that release needs the same
+changes.
+
+diff --git a/packages/base/src/option.ml b/packages/base/src/option.ml
+index bea5f67..794add7 100644
+--- a/packages/base/src/option.ml
++++ b/packages/base/src/option.ml
+@@ -57,7 +57,7 @@ include (
+       [@@@end]
+     end)
+ 
+-type 'a t = 'a option =
++type ('a : any) t = 'a option =
+   | None
+   | Some of 'a
+ 
+diff --git a/packages/base/src/option.mli b/packages/base/src/option.mli
+index 3409068..ae50fc4 100644
+--- a/packages/base/src/option.mli
++++ b/packages/base/src/option.mli
+@@ -19,7 +19,7 @@ open! Import
+ 
+ (** {2 Type and Interfaces} *)
+ 
+-type 'a t = 'a option =
++type ('a : any) t = 'a option =
+   | None
+   | Some of 'a
+ [@@deriving_inline compare ~localize, globalize, hash, sexp_grammar]
+diff --git a/packages/core/core/src/option.mli b/packages/core/core/src/option.mli
+index 8a50e80..51e3123 100644
+--- a/packages/core/core/src/option.mli
++++ b/packages/core/core/src/option.mli
+@@ -15,7 +15,7 @@ end
+ include module type of struct
+     include Base.Option
+   end
+-  with type 'a t := 'a option
++  with type ('a : any) t := 'a option
+ [@@ocaml.doc " @inline "]
+ 
+ include Comparator.Derived with type 'a t := 'a t
+diff --git a/packages/int_repr/src/int_repr.ml b/packages/int_repr/src/int_repr.ml
+index cf5011f..d44ce77 100644
+--- a/packages/int_repr/src/int_repr.ml
++++ b/packages/int_repr/src/int_repr.ml
+@@ -1772,6 +1772,14 @@ module Bytes = struct
+   module Bytes = struct
+     include Bytes
+ 
++    external get_uint8 : Bytes.t -> int -> int = "%bytes_safe_get"
++    external get_uint16_ne : Bytes.t -> int -> int = "%caml_bytes_get16"
++    external get_int32_ne : Bytes.t -> int -> Stdlib.Int32.t = "%caml_bytes_get32"
++    external get_int64_ne : Bytes.t -> int -> Stdlib.Int64.t = "%caml_bytes_get64"
++    external set_uint8 : Bytes.t -> int -> int -> unit = "%bytes_safe_set"
++    external set_uint16_ne : Bytes.t -> int -> int -> unit = "%caml_bytes_set16"
++    external set_int32_ne : Bytes.t -> int -> Stdlib.Int32.t -> unit = "%caml_bytes_set32"
++
+     external set_int64_ne
+       :  Bytes.t
+       -> int

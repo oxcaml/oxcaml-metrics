@@ -3,6 +3,11 @@
 # Script to measure the configurations compared by the dashboard, by running
 # measure_configuration.py for each of them: it generates all the files of
 # configurations/
+#
+# Usage: measure_configuration.sh [REVISION_NAME...]
+# With revision names, only the configurations of these revisions are
+# measured, and the files of the others are left as they are: for instance
+# "measure_configuration.sh ox15" after adding that revision.
 
 set -e
 
@@ -14,6 +19,12 @@ OUTPUT_DIR="$PROJECT_ROOT/configurations"
 
 # The compiler builds are large, and are kept out of the repository
 WORK_DIR="$(dirname "$PROJECT_ROOT")/configurations-work"
+
+# The revisions to measure, by their short names: all of them when none is
+# given
+SELECTED_REVISIONS=("$@")
+# The short names of the revisions this script defines
+KNOWN_REVISIONS=()
 
 # Measure a configuration of a compiler revision.
 # Usage: measure REVISION_NAME REVISION NAME [PARAMETER...]
@@ -53,6 +64,12 @@ measure() {
 # Measure the configurations of a compiler revision.
 # Usage: measure_revision REVISION_NAME REVISION
 measure_revision() {
+    KNOWN_REVISIONS+=("$1")
+    if [ ${#SELECTED_REVISIONS[@]} -gt 0 ] \
+        && [[ " ${SELECTED_REVISIONS[*]} " != *" $1 "* ]]; then
+        return
+    fi
+
     measure "$1" "$2" default
     measure "$1" "$2" O3 O3=1
     measure "$1" "$2" O3-experimental-optimizations \
@@ -65,6 +82,9 @@ echo "Output directory: $OUTPUT_DIR"
 echo ""
 
 # The releases
+measure_revision ox13 5.4.0-ox13
+measure_revision ox14 5.4.0-ox14
+measure_revision ox15 5.4.0-ox15
 measure_revision ox16 5.4.0-ox16
 measure_revision ox17 5.4.0-ox17
 measure_revision ox18 5.4.0-ox18
@@ -73,6 +93,13 @@ measure_revision ox18 5.4.0-ox18
 # ones (#8453): the first one recording all the counters without a patch. It
 # is not part of a release yet.
 measure_revision 784b8cf922 784b8cf92201365541c4dd0129051f4d42a12d09
+
+for name in "${SELECTED_REVISIONS[@]}"; do
+    if [[ " ${KNOWN_REVISIONS[*]} " != *" $name "* ]]; then
+        echo "Error: this script defines no revision named '$name'" >&2
+        exit 1
+    fi
+done
 
 echo "======================================"
 echo "Measurements complete!"

@@ -29,6 +29,11 @@ defined by the release as they are on main.
 
 The arm64 changes are part of the patch, but have not been compiled.
 
+5.4.0-ox15.patch is a symbolic link to this file: that release needs the same
+changes, which apply to it at other line numbers. It differs from this one, in
+what the patch touches or relies on, by lacking the Thread_self_id operation,
+which none of the counters tells apart.
+
 diff --git a/asmcomp/asmgen.ml b/asmcomp/asmgen.ml
 index a04a95d9d7..f590ee8f6e 100644
 --- a/asmcomp/asmgen.ml

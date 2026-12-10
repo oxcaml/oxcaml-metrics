@@ -16,8 +16,9 @@ code of the corpus, which is then the same for all the compiler revisions.
 This covers what packages/patdiff/bin/main.exe depends on, not the other
 libraries of the corpus.
 
-5.4.0-ox16.patch is a symbolic link to this file: that release needs the same
-changes.
+5.4.0-ox15.patch and 5.4.0-ox16.patch are symbolic links to this file: these
+releases need the same changes. The parameters of ref and result have kind any
+since 5.4.0-ox15.
 
 diff --git a/packages/base/src/import0.ml b/packages/base/src/import0.ml
 index 92e9301..a3ce5ee 100644
