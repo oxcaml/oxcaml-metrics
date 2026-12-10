@@ -1,0 +1,35 @@
+Make camlbench d0066a553b393c2e6b9b90ebaf68705f68e9b8ca compile the same code
+with the OxCaml compiler at 5.4.0-ox10
+(bea92d179c398bb1fb64390dd0d59bc2c202dc43) as with the later revisions.
+
+The release compiles the corpus as it is: the parameters of option, ref and
+result have kind value_or_null in its standard library, and the declarations
+of the corpus restating them need no annotation. The parameter of option has
+kind any since 5.4.0-ox11, and those of ref and result since 5.4.0-ox15.
+
+The change of the patches of later revisions to int_repr is kept: its byte
+accessors become the primitives the standard library defines them as. It is
+the only change to the code of the corpus, which is then the same for all the
+compiler revisions.
+
+Candidate: the change to int_repr only.
+
+diff --git a/packages/int_repr/src/int_repr.ml b/packages/int_repr/src/int_repr.ml
+index cf5011f..d44ce77 100644
+--- a/packages/int_repr/src/int_repr.ml
++++ b/packages/int_repr/src/int_repr.ml
+@@ -1772,6 +1772,14 @@ module Bytes = struct
+   module Bytes = struct
+     include Bytes
+ 
++    external get_uint8 : Bytes.t -> int -> int = "%bytes_safe_get"
++    external get_uint16_ne : Bytes.t -> int -> int = "%caml_bytes_get16"
++    external get_int32_ne : Bytes.t -> int -> Stdlib.Int32.t = "%caml_bytes_get32"
++    external get_int64_ne : Bytes.t -> int -> Stdlib.Int64.t = "%caml_bytes_get64"
++    external set_uint8 : Bytes.t -> int -> int -> unit = "%bytes_safe_set"
++    external set_uint16_ne : Bytes.t -> int -> int -> unit = "%caml_bytes_set16"
++    external set_int32_ne : Bytes.t -> int -> Stdlib.Int32.t -> unit = "%caml_bytes_set32"
++
+     external set_int64_ne
+       :  Bytes.t
+       -> int

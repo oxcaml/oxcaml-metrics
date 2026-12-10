@@ -18,8 +18,9 @@ code of the corpus, which is then the same for all the compiler revisions.
 This covers what packages/patdiff/bin/main.exe depends on, not the other
 libraries of the corpus.
 
-5.4.0-ox13.patch is a symbolic link to this file: that release needs the same
-changes.
+5.4.0-ox11.patch, 5.4.0-ox12.patch and 5.4.0-ox13.patch are symbolic links to
+this file: these releases need the same changes. The parameter of option has
+kind any since 5.4.0-ox11.
 
 diff --git a/packages/base/src/option.ml b/packages/base/src/option.ml
 index bea5f67..794add7 100644

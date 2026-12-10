@@ -82,6 +82,9 @@ echo "Output directory: $OUTPUT_DIR"
 echo ""
 
 # The releases
+measure_revision ox10 5.4.0-ox10
+measure_revision ox11 5.4.0-ox11
+measure_revision ox12 5.4.0-ox12
 measure_revision ox13 5.4.0-ox13
 measure_revision ox14 5.4.0-ox14
 measure_revision ox15 5.4.0-ox15

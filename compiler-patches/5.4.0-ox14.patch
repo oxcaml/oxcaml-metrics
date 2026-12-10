@@ -37,9 +37,11 @@ defined by the release as they are on main.
 
 The arm64 changes are part of the patch, but have not been compiled.
 
-5.4.0-ox13.patch is a symbolic link to this file: that release needs the same
-changes. The two releases do not differ in the files the patch changes, nor in
-the definitions it relies on.
+5.4.0-ox11.patch, 5.4.0-ox12.patch and 5.4.0-ox13.patch are symbolic links to
+this file: these releases need the same changes. None of them differs from this
+one in the definitions the patch relies on. 5.4.0-ox13 does not differ in the
+files the patch changes either; the changes apply to the two others at other
+line numbers.
 
 diff --git a/asmcomp/asmgen.ml b/asmcomp/asmgen.ml
 index a04a95d9d7..f590ee8f6e 100644
