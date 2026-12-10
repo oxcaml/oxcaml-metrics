@@ -42,16 +42,21 @@ class CodegenEvolutionView {
         this.rawChart = this.createChart('evolutionRawChart', points, series, {
             title: 'Counter Values by Compiler Revision',
             yAxisLabel: 'Counter Value',
-            beginAtZero: true,
+            yAxisRange: { beginAtZero: true },
             formatValue: formatCount
         });
 
-        // The changes between revisions are small: an axis starting at zero
-        // would hide them
+        // The changes between revisions are small. An axis starting at zero
+        // would hide them, and an axis fitted to the values would magnify
+        // them: the axis covers a fixed range around 100%, and extends
+        // beyond it only as far as the values require.
         this.normalizedChart = this.createChart('evolutionNormalizedChart', points, this.normalize(series), {
             title: 'Counter Trends (Normalized to First Non-Zero Value)',
             yAxisLabel: 'Relative Count (%)',
-            beginAtZero: false,
+            yAxisRange: {
+                suggestedMin: 100 - CODEGEN_NORMALIZED_AXIS_MARGIN,
+                suggestedMax: 100 + CODEGEN_NORMALIZED_AXIS_MARGIN
+            },
             formatValue: value => `${value.toFixed(2)}%`
         });
     }
@@ -103,7 +108,7 @@ class CodegenEvolutionView {
                             display: true,
                             text: options.yAxisLabel
                         },
-                        beginAtZero: options.beginAtZero
+                        ...options.yAxisRange
                     }
                 },
                 plugins: {

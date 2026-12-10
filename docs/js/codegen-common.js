@@ -35,6 +35,10 @@ const DEFAULT_COMPARISON_COMPARED_VARIANT = 'O3-experimental-optimizations';
 // Changes beyond this percentage are colored
 const CODEGEN_CHANGE_THRESHOLD = 1.0;
 
+// The axis of the normalized chart covers at least this percentage on each
+// side of 100%, so that small changes do not look like large ones
+const CODEGEN_NORMALIZED_AXIS_MARGIN = 5;
+
 // Value of a package selector standing for all the packages
 const ALL_PACKAGES = '';
 
