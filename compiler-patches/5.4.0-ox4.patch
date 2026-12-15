@@ -45,6 +45,11 @@ Const_mask operation, which none of the counters tells apart.
 
 The arm64 changes are part of the patch, but have not been compiled.
 
+5.4.0-ox3.patch is a symbolic link to this file: that release needs the same
+changes, which apply to it at other line numbers. It does not differ from this
+one in the constructors the counting code matches on. 5.4.0-ox2 does, and has
+its own patch.
+
 diff --git a/asmcomp/asmgen.ml b/asmcomp/asmgen.ml
 index df5011db81..37b40d82b2 100644
 --- a/asmcomp/asmgen.ml

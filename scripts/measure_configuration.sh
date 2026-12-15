@@ -62,7 +62,9 @@ measure() {
 }
 
 # Measure the configurations of a compiler revision.
-# Usage: measure_revision REVISION_NAME REVISION
+# Usage: measure_revision REVISION_NAME REVISION [without-experimental-optimizations]
+# The last argument is for a revision that does not have the
+# experimental-optimizations parameter: the configuration using it is left out.
 measure_revision() {
     KNOWN_REVISIONS+=("$1")
     if [ ${#SELECTED_REVISIONS[@]} -gt 0 ] \
@@ -72,8 +74,10 @@ measure_revision() {
 
     measure "$1" "$2" default
     measure "$1" "$2" O3 O3=1
-    measure "$1" "$2" O3-experimental-optimizations \
-        O3=1 experimental-optimizations=1
+    if [ "$3" != without-experimental-optimizations ]; then
+        measure "$1" "$2" O3-experimental-optimizations \
+            O3=1 experimental-optimizations=1
+    fi
 }
 
 echo "Measuring configurations..."
@@ -81,7 +85,11 @@ echo "Working directory: $WORK_DIR"
 echo "Output directory: $OUTPUT_DIR"
 echo ""
 
-# The releases
+# The releases. The compiler has the experimental-optimizations parameter since
+# 5.4.0-ox2.
+measure_revision ox1 5.4.0-ox1 without-experimental-optimizations
+measure_revision ox2 5.4.0-ox2
+measure_revision ox3 5.4.0-ox3
 measure_revision ox4 5.4.0-ox4
 measure_revision ox5 5.4.0-ox5
 measure_revision ox6 5.4.0-ox6
