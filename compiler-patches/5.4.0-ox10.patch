@@ -39,10 +39,11 @@ defined by the release as they are on main.
 
 The arm64 changes are part of the patch, but have not been compiled.
 
-5.4.0-ox7.patch, 5.4.0-ox8.patch and 5.4.0-ox9.patch are symbolic links to
-this file: these releases need the same changes, which apply to them at other
-line numbers. None of them differs from this one in the definitions the patch
-relies on.
+5.4.0-ox5.patch, 5.4.0-ox6.patch, 5.4.0-ox7.patch, 5.4.0-ox8.patch and
+5.4.0-ox9.patch are symbolic links to this file: these releases need the same
+changes, which apply to them at other line numbers. None of them differs from
+this one in the constructors the counting code matches on. 5.4.0-ox4 does, and
+has its own patch.
 
 diff --git a/asmcomp/asmgen.ml b/asmcomp/asmgen.ml
 index 73d2870540..3b8187d986 100644
