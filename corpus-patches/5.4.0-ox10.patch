@@ -12,6 +12,10 @@ accessors become the primitives the standard library defines them as. It is
 the only change to the code of the corpus, which is then the same for all the
 compiler revisions.
 
+5.4.0-ox7.patch, 5.4.0-ox8.patch and 5.4.0-ox9.patch are symbolic links to
+this file: these releases compile the corpus as it is too. Their standard
+library declares option, ref and result as the one of this release does.
+
 Candidate: the change to int_repr only.
 
 diff --git a/packages/int_repr/src/int_repr.ml b/packages/int_repr/src/int_repr.ml
